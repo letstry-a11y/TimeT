@@ -1,6 +1,19 @@
-# 周目标与月目标 · 设计草案
+# 周目标与月目标
 
-2026-11-29，待用户确认后开发。
+2026-11-29 确认设计，2026-11-30 实现首版。
+
+## 从这里试用
+
+打开 `/deliverables` 查看本周与本月，或从首页进入“周与月目标”。在当前 Agent 聊天中可以说“本周五发初稿，归到季度教育目标”“初稿写完，还差发送”“已经发了”。目标详情会显示验收条件、下一步和约定的跟进时间。周目标可直接关联季度目标，或再选一个月目标。
+
+管理项目的对话入口是 `scripts/time_manager.py --container deliverable`。本仓库也提供独立客户端，使用实际的季度目标 ID，支持相同的查询、写入、回读与提醒回执。下面的命令只读。
+
+```sh
+python3 agent-tools/scripts/deliverables.py --container deliverable list --kind week --date 2026-11-30
+python3 agent-tools/scripts/deliverables.py --container deliverable list --kind month --date 2026-12-01
+```
+
+网页通过 Docker API 读取数据。聊天提醒由当前对话中的调度运行，依赖本机 Docker 和 Codex 调度可用。明确约定到分钟时，Agent 使用单次提醒；关联到某个计划时，复用该计划的结束确认。普通跟进每半小时检查一次，休息时段静默。关掉网页也能跟进。
 
 打开目标页，先看本周要交什么、最晚什么时候交；切到本月，可以看这些工作推动了哪个月度成果和季度目标。日常新增、拆解、改期、查询和确认完成，都可以在现有 Agent 对话中进行。
 

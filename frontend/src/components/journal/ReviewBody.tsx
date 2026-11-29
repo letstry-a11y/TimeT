@@ -174,6 +174,18 @@ export default function ReviewBody({ r, zh }: { r: Review; zh: boolean }) {
           ))}
         </ul>
       </section>
+      {!!r.deliverables?.length && (
+        <section className="paper">
+          <h2><Flag size={18} /> {words("本期已交付", "Delivered this period")}</h2>
+          <ul className="action-list">
+            {r.deliverables.map((item) => (
+              <li key={item.id}>
+                <strong>{item.title}</strong>{" · "}{item.day}{" · "}{item.goal_title}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <details className="paper detail-paper">
         <summary>
           <Flag size={18} />
@@ -262,6 +274,10 @@ export function exportReview(r: Review, reflection: string, next: string, zh: bo
       (g) =>
         `- ${g.year} Q${g.quarter} · ${g.title} · ${duration(g.period_minutes, zh)} / ${g.target_hours || "—"} h · ${getStatusLabel(g.status, zh ? "zh-CN" : "en-US")}`,
     ),
+    ...(r.deliverables?.length ? [
+      "## " + w("本期已交付", "Delivered this period"),
+      ...r.deliverables.map((item) => `- ${item.day} · ${item.title} · ${item.goal_title}`),
+    ] : []),
     "## " + w("收获与奖励", "Outcomes and rewards"),
     ...r.rewards.map((a) => `- ${a.day} · ${a.title} · ${a.reward} ${a.outcome}`),
     "## " + w("建议", "Suggestions"),

@@ -36,6 +36,7 @@ import {
   today,
   useJournal,
 } from "@/lib/journal";
+import NextDeliverable from "./NextDeliverable";
 import CaptureDialog, { Capture, inputTime } from "./CaptureDialog";
 
 const paints = { goal: "#237969", rest: "#ce8f4d", travel: "#687fb1", daily: "#ad707f", other: "#757d88" };
@@ -229,6 +230,7 @@ export default function Daybook() {
           </button>
         </div>
       </header>
+      {day === today() && <NextDeliverable zh={zh} revision={refresh} />}
       <div className="day-picker">
         <div className="inline-controls">
           <button aria-label={words("前一天", "Previous day")} onClick={() => selectDay(shiftDay(day, -1))}>

@@ -11,6 +11,8 @@ from app.db.base import Base
 from app.db.session import get_db, make_database_engine
 from app.main import app
 from app.models.goal import Goal, GoalStatus, GoalType
+from app.models.deliverable import Deliverable
+from app.models.task import Task, TaskStatus
 from app.models.time_log import TimeLog, TimeLogStatus, TimeLogType
 from app.models.user import User
 from app.services.journal import day_summary, period_window
@@ -55,6 +57,24 @@ async def goal(db_session, test_user):
     db_session.add(g)
     await db_session.commit()
     return g
+
+
+async def test_review_snapshots_confirmed_deliverable_in_its_beijing_completion_period(db_session, test_user, goal):
+    # UTC Sunday 16:05 is already Monday in Beijing.
+    task = Task(user_id=test_user.id, goal_id=goal.id, title="Send the manuscript",
+                status=TaskStatus.DONE, completed_at=datetime(2024, 2, 4, 16, 5))
+    db_session.add(task)
+    await db_session.flush()
+    db_session.add(Deliverable(task_id=task.id, kind="week", period_start=date(2024, 1, 29),
+                               acceptance="Submitted to the editor"))
+    await db_session.commit()
+    now = datetime(2024, 3, 3)
+    prior = await build_review(db_session, test_user.id, "week", date(2024, 2, 4), now)
+    current = await build_review(db_session, test_user.id, "week", date(2024, 2, 5), now)
+    assert "deliverables" not in prior
+    assert current["deliverables"] == [{"id": str(task.id), "title": "Send the manuscript",
+                                       "day": "2024-02-05", "goal_title": "Reading", "kind": "week"}]
+    assert current["minutes"] == 0
 
 
 @pytest.mark.parametrize("kind,anchor,expected", [

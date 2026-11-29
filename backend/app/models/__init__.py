@@ -21,3 +21,5 @@ __all__ = [
     "JournalAvailability",
     "ReviewSnapshot",
 ]
+
+from app.models.deliverable import Deliverable, DeliverableChange, HabitCadence

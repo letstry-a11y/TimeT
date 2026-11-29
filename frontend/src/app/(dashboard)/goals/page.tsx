@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import Link from "next/link";
+import { useState, useMemo, useEffect } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -9,6 +10,7 @@ import { Modal } from "@/components/ui/Modal";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { useGoals } from "@/hooks/useGoals";
 import { useVisions } from "@/hooks/useVisions";
+import QuarterDeliverables from "@/components/journal/QuarterDeliverables";
 import RewardShelf from "@/components/journal/RewardShelf";
 import { useTranslation } from "@/i18n";
 import { Goal, GoalCreate, GoalStatus } from "@/types";
@@ -78,6 +80,18 @@ export default function GoalsPage() {
       return (a.sort_order ?? 0) - (b.sort_order ?? 0);
     });
   }, [goals, selectedQuarter, yearlyGoals]);
+
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const year = Number(query.get("year"));
+    const quarter = Number(query.get("quarter"));
+    if (year >= 1900 && year <= 9999) setSelectedYear(year);
+    if (quarter >= 1 && quarter <= 4) setSelectedQuarter(quarter);
+  }, []);
+  useEffect(() => {
+    if (isLoading || !window.location.hash.startsWith("#goal-")) return;
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "center" });
+  }, [isLoading, quarterlyGoals]);
 
   const getChildGoals = (parentId: string) => {
     return quarterlyGoals.filter((g) => g.parent_id === parentId);
@@ -236,12 +250,13 @@ export default function GoalsPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap gap-3 items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{t('goals.management')}</h1>
           <p className="text-gray-500 mt-1">{t('goals.description')}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Link className="quiet-button" href="/deliverables">{locale === "zh-CN" ? "周与月目标" : "Weekly & monthly goals"}</Link>
           <Button variant="secondary" onClick={() => handleOpenCreate("yearly")}>
             <Plus className="h-4 w-4 mr-2" />
             {t('goals.yearlyGoal')}
@@ -319,7 +334,7 @@ export default function GoalsPage() {
             quarterlyGoals.map((qGoal) => {
               const parentGoal = yearlyGoals.find(y => y.id === qGoal.parent_id);
               return (
-                <Card key={qGoal.id} className="p-4">
+                <Card key={qGoal.id} id={"goal-" + qGoal.id} className="p-4 target:ring-2 target:ring-green-700">
                   <div className="flex items-center gap-3">
                     <div className="flex-1">
                       <div className="flex items-center gap-2">
@@ -387,6 +402,7 @@ export default function GoalsPage() {
                       </button>
                     </div>
                   </div>
+                  <QuarterDeliverables goalId={qGoal.id} zh={locale === "zh-CN"} />
                 </Card>
               );
             })
@@ -562,6 +578,7 @@ export default function GoalsPage() {
                               </button>
                             </div>
                           </div>
+                          <QuarterDeliverables goalId={qGoal.id} zh={locale === "zh-CN"} />
                         </div>
                       ))
                     )}
@@ -586,6 +603,7 @@ export default function GoalsPage() {
                           {getStatusLabel(qGoal.status, locale)}
                         </span>
                       </div>
+                      <QuarterDeliverables goalId={qGoal.id} zh={locale === "zh-CN"} />
                     </div>
                   ))}
               </div>

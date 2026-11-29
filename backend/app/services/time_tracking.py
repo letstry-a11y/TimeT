@@ -3,6 +3,8 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.crud import timelog as timelog_crud
 from app.crud import goal as goal_crud
+from app.models.task import Task
+from sqlalchemy import or_, select
 from app.models.goal import GoalType
 
 
@@ -34,6 +36,14 @@ async def validate_goal_for_tracking(
         )
 
 
+async def validate_task_link(db, user_id, goal_id, task_id):
+    if task_id is not None:
+        found = await db.scalar(select(Task.id).where(Task.id == task_id, Task.user_id == user_id,
+                                                     or_(Task.goal_id == goal_id, Task.goal_id.is_(None))))
+        if found is None:
+            raise HTTPException(422, "The linked task must belong to this account and goal")
+
+
 async def check_no_running_session(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -61,7 +71,7 @@ async def update_goal_accumulated_hours(
     total_hours = await timelog_crud.get_total_hours_for_goal(db, goal_id)
 
     # Get the goal
-    from sqlalchemy import select
+    from sqlalchemy import or_, select
     from app.models.goal import Goal
 
     result = await db.execute(select(Goal).where(Goal.id == goal_id))

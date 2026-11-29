@@ -6,6 +6,7 @@ A personal time journal built with FastAPI and Next.js. The local Docker stack s
 
 - **Vision Management**: Define long-term visions and track progress
 - **Goal Hierarchy**: Support for yearly and quarterly goals with parent-child relationships
+- **Weekly and monthly deliverables** (`/deliverables`): See upcoming deadlines, weekly milestones, habit frequency and agent check-ins. Confirmed outcomes also appear in period reviews. [Agent workflow and examples](docs/weekly-monthly-goals-proposal.md)
 - **Time Tracking**: Real-time clock-in/out and manual time entry
 - **Time journal** (`/dashboard`): Log goal work, travel, rest or everyday activities. Pick an open interval to backfill or confirm a plan with its actual times.
 - **Goals and rewards** (`/goals#rewards`): Collect one personal reward per explicitly completed goal and optionally keep a note of the outcome.

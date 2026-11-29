@@ -12,6 +12,7 @@ import {
   Clock,
   Compass,
   Flag,
+  ListChecks,
   LogOut,
   Menu,
   PanelsTopLeft,
@@ -24,6 +25,7 @@ import { useAuthStore } from "@/store/auth";
 const pages = [
   { path: "/dashboard", icon: CalendarDays, zh: "时间手帐", en: "Time journal" },
   { path: "/tracker", icon: Clock, zh: "计时与计划", en: "Timer & plans" },
+  { path: "/deliverables", icon: ListChecks, zh: "周与月目标", en: "Weekly & monthly goals" },
   { path: "/goals", icon: Flag, zh: "目标与奖励", en: "Goals & rewards" },
   { path: "/reviews", icon: BookMarked, zh: "周期复盘", en: "Periodic reviews" },
   { path: "/visions", icon: Compass, zh: "我的愿景", en: "Visions" },

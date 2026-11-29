@@ -9,7 +9,9 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select
 
 from app.models.goal import Goal, GoalStatus, GoalType
+from app.models.deliverable import Deliverable
 from app.models.journal import GoalReward
+from app.models.task import Task, TaskStatus
 from app.services.journal import (
     DAY, actual_intervals, availability_start, entries_between, local_day, midnight_utc,
     minutes, overlap_minutes, period_window, union,
@@ -143,6 +145,20 @@ async def build_review(db, user_id, kind, anchor, now=None):
         "trend": trend(kind, start, end, daily), "distribution": split,
         "goals": goal_rows, "rewards": awards,
     }
+    completed = await db.execute(
+        select(Task.id, Task.title, Task.completed_at, Goal.title, Deliverable.kind)
+        .join(Deliverable, Deliverable.task_id == Task.id)
+        .join(Goal, Goal.id == Task.goal_id)
+        .where(Task.user_id == user_id, Goal.user_id == user_id, Task.status == TaskStatus.DONE,
+               Task.completed_at >= lower, Task.completed_at < upper)
+        .order_by(Task.completed_at, Task.id)
+    )
+    outcomes = [{"id": str(task_id), "title": title, "day": local_day(stamp),
+                 "goal_title": goal_title, "kind": scope}
+                for task_id, title, stamp, goal_title, scope in completed]
+    if outcomes:
+        # Empty historical reports keep their existing archive fingerprints.
+        data["deliverables"] = outcomes
     # Include the actual inputs to each suggestion in the snapshot. Clients can
     # render both languages from the same immutable, explainable facts.
     steps = []

@@ -124,6 +124,7 @@ export interface Review {
     target_hours: number;
   }[];
   rewards: Omit<Reward, "goal_id">[];
+  deliverables?: { id: string; title: string; day: string; goal_title: string; kind: "week" | "month" }[];
   steps: ReviewStep[];
   fingerprint: string;
   evaluated_at: string;
@@ -166,14 +167,14 @@ export function stepText(s: ReviewStep, zh: boolean): string {
         : `You recorded ${duration(s.minutes || 0, false)} for “${label}”. Pick a session that worked and try its timing again.`;
   }
 }
-export function useJournal<T>(path: string | null, refresh: number | string = 0) {
+export function useApiRead<T>(path: string | null, refresh: number | string = 0) {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ path: string; revision: number; value?: T; failed?: boolean }>();
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
     api
-      .get<T>("/api/v1/journal/" + path, { signal: controller.signal })
+      .get<T>(path, { signal: controller.signal })
       .then((r) => {
         if (!controller.signal.aborted) setResult({ path, revision, value: r.data });
       })
@@ -191,4 +192,8 @@ export function useJournal<T>(path: string | null, refresh: number | string = 0)
   }, [path, revision, refresh]);
   const matched = result?.path === path ? result : undefined;
   return { data: matched?.value, error: !!matched?.failed, reload: () => setRevision((v) => v + 1) };
+}
+
+export function useJournal<T>(path: string | null, refresh: number | string = 0) {
+  return useApiRead<T>(path ? "/api/v1/journal/" + path : null, refresh);
 }

@@ -18,6 +18,7 @@ from app.schemas.timelog import (
 from app.crud import timelog as timelog_crud
 from app.services.time_tracking import (
     validate_goal_for_tracking,
+    validate_task_link,
     check_no_running_session,
     update_goal_accumulated_hours,
 )
@@ -105,6 +106,7 @@ async def start_clock_in(
     """
     # Validate goal
     await validate_goal_for_tracking(db, current_user.id, timelog_in.goal_id)
+    await validate_task_link(db, current_user.id, timelog_in.goal_id, timelog_in.task_id)
 
     # Check no running session
     await check_no_running_session(db, current_user.id)
@@ -162,6 +164,7 @@ async def create_manual_entry(
     """
     # Validate goal
     await validate_goal_for_tracking(db, current_user.id, timelog_in.goal_id)
+    await validate_task_link(db, current_user.id, timelog_in.goal_id, timelog_in.task_id)
 
     if check_overlap:
         await assert_free_interval(db, current_user.id, timelog_crud.to_naive_utc(timelog_in.start_time),
@@ -187,6 +190,7 @@ async def create_planned_entry(
     """
     # Validate goal
     await validate_goal_for_tracking(db, current_user.id, timelog_in.goal_id)
+    await validate_task_link(db, current_user.id, timelog_in.goal_id, timelog_in.task_id)
 
     timelog = await timelog_crud.create_planned(db, current_user.id, timelog_in)
 
@@ -271,6 +275,9 @@ async def update_timelog(
     if timelog_in.goal_id and timelog_in.goal_id != timelog.goal_id:
         await validate_goal_for_tracking(db, current_user.id, timelog_in.goal_id)
 
+    if {"task_id", "goal_id"}.intersection(timelog_in.model_fields_set):
+        new_task_id = timelog_in.task_id if "task_id" in timelog_in.model_fields_set else timelog.task_id
+        await validate_task_link(db, current_user.id, timelog_in.goal_id or timelog.goal_id, new_task_id)
     old_goal_id = timelog.goal_id
     if check_overlap and (timelog_in.start_time or timelog_in.end_time) and (
         timelog.log_type != TimeLogType.PLANNED or timelog.status == TimeLogStatus.COMPLETED
