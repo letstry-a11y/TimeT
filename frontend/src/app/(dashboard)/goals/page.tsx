@@ -248,7 +248,7 @@ export default function GoalsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="goals-view space-y-6">
       {/* Header */}
       <div className="flex flex-wrap gap-3 items-center justify-between">
         <div>
@@ -335,7 +335,7 @@ export default function GoalsPage() {
               const parentGoal = yearlyGoals.find(y => y.id === qGoal.parent_id);
               return (
                 <Card key={qGoal.id} id={"goal-" + qGoal.id} className="p-4 target:ring-2 target:ring-green-700">
-                  <div className="flex items-center gap-3">
+                  <div className="goal-row flex items-center gap-3">
                     <div className="flex-1">
                       <div className="flex items-center gap-2">
                         <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded">
@@ -348,7 +348,7 @@ export default function GoalsPage() {
                           {t('goals.parentGoal')}: {parentGoal.title}
                         </p>
                       )}
-                      <div className="flex items-center gap-4 mt-2">
+                      <div className="goal-effort flex items-center gap-4 mt-2">
                         <ProgressBar
                           value={qGoal.progress_percentage}
                           size="sm"
@@ -361,6 +361,7 @@ export default function GoalsPage() {
                       </div>
                     </div>
                     <select
+                      aria-label={qGoal.title + " · " + t("reports.status")}
                       value={qGoal.status}
                       onChange={(e) => handleStatusChange(qGoal.id, e.target.value as GoalStatus)}
                       className={`text-xs px-2 py-1 rounded-full border-0 ${getStatusColor(qGoal.status)}`}
@@ -389,12 +390,14 @@ export default function GoalsPage() {
                         <ArrowDown className="h-4 w-4 text-gray-500" />
                       </button>
                       <button
+                        title={t("common.edit")}
                         onClick={() => handleOpenEdit(qGoal)}
                         className="p-1.5 hover:bg-gray-200 rounded-lg"
                       >
                         <Edit2 className="h-4 w-4 text-gray-500" />
                       </button>
                       <button
+                        title={t("common.delete")}
                         onClick={() => handleDelete(qGoal.id)}
                         className="p-1.5 hover:bg-red-50 rounded-lg"
                       >
@@ -419,8 +422,10 @@ export default function GoalsPage() {
               <Card key={yearlyGoal.id} className="p-0 overflow-hidden">
                 {/* Yearly Goal Header */}
                 <div className="p-4 bg-gray-50 border-b">
-                  <div className="flex items-center gap-3">
+                  <div className="goal-row flex items-center gap-3">
                     <button
+                      aria-label={yearlyGoal.title}
+                      aria-expanded={isExpanded}
                       onClick={() => toggleExpand(yearlyGoal.id)}
                       className="p-1 hover:bg-gray-200 rounded"
                     >
@@ -437,7 +442,7 @@ export default function GoalsPage() {
                         </span>
                         <h3 className="font-semibold">{yearlyGoal.title}</h3>
                       </div>
-                      <div className="flex items-center gap-4 mt-2">
+                      <div className="goal-effort flex items-center gap-4 mt-2">
                         <ProgressBar
                           value={yearlyGoal.progress_percentage}
                           size="sm"
@@ -450,6 +455,7 @@ export default function GoalsPage() {
                       </div>
                     </div>
                     <select
+                      aria-label={yearlyGoal.title + " · " + t("reports.status")}
                       value={yearlyGoal.status}
                       onChange={(e) => handleStatusChange(yearlyGoal.id, e.target.value as GoalStatus)}
                       className={`text-xs px-2 py-1 rounded-full border-0 ${getStatusColor(yearlyGoal.status)}`}
@@ -485,12 +491,14 @@ export default function GoalsPage() {
                         <Plus className="h-4 w-4 text-gray-500" />
                       </button>
                       <button
+                        title={t("common.edit")}
                         onClick={() => handleOpenEdit(yearlyGoal)}
                         className="p-1.5 hover:bg-gray-200 rounded-lg"
                       >
                         <Edit2 className="h-4 w-4 text-gray-500" />
                       </button>
                       <button
+                        title={t("common.delete")}
                         onClick={() => handleDelete(yearlyGoal.id)}
                         className="p-1.5 hover:bg-red-50 rounded-lg"
                       >
@@ -516,7 +524,7 @@ export default function GoalsPage() {
                     ) : (
                       children.map((qGoal) => (
                         <div key={qGoal.id} className="p-4 pl-12 hover:bg-gray-50">
-                          <div className="flex items-center gap-3">
+                          <div className="goal-row flex items-center gap-3">
                             <div className="flex-1">
                               <div className="flex items-center gap-2">
                                 <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded">
@@ -524,7 +532,7 @@ export default function GoalsPage() {
                                 </span>
                                 <span className="font-medium">{qGoal.title}</span>
                               </div>
-                              <div className="flex items-center gap-4 mt-2">
+                              <div className="goal-effort flex items-center gap-4 mt-2">
                                 <ProgressBar
                                   value={qGoal.progress_percentage}
                                   size="sm"
@@ -537,7 +545,8 @@ export default function GoalsPage() {
                               </div>
                             </div>
                             <select
-                              value={qGoal.status}
+                              aria-label={qGoal.title + " · " + t("reports.status")}
+                      value={qGoal.status}
                               onChange={(e) => handleStatusChange(qGoal.id, e.target.value as GoalStatus)}
                               className={`text-xs px-2 py-1 rounded-full border-0 ${getStatusColor(qGoal.status)}`}
                             >
@@ -565,12 +574,14 @@ export default function GoalsPage() {
                                 <ArrowDown className="h-4 w-4 text-gray-500" />
                               </button>
                               <button
+                                title={t("common.edit")}
                                 onClick={() => handleOpenEdit(qGoal)}
                                 className="p-1.5 hover:bg-gray-200 rounded-lg"
                               >
                                 <Edit2 className="h-4 w-4 text-gray-500" />
                               </button>
                               <button
+                                title={t("common.delete")}
                                 onClick={() => handleDelete(qGoal.id)}
                                 className="p-1.5 hover:bg-red-50 rounded-lg"
                               >

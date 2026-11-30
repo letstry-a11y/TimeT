@@ -332,6 +332,11 @@ export default function TrackerPage() {
           <h1>{t("tracker.title")}</h1>
         </div>
         <div className="header-actions">
+          {currentSession && (
+            <a className="quiet-button tracker-live" href="#timer-heading">
+              {t("tracker.running")} · {formatElapsed(elapsed)}
+            </a>
+          )}
           <button type="button" className="quiet-button" onClick={() => setDialog("plan")}>
             <CalendarClock size={16} /> {t("tracker.createPlan")}
           </button>
@@ -341,122 +346,63 @@ export default function TrackerPage() {
         </div>
       </header>
 
-      <div className="journal-columns">
-        <section className="paper day-summary tracker-timer" aria-labelledby="timer-heading">
-          <div className="section-title">
-            <h2 id="timer-heading">
-              <Timer size={19} /> {t("tracker.sessionTimer")}
-            </h2>
-            {currentSession && (
-              <span role="status" className="tracker-live">
-                {t("tracker.running")}
-              </span>
-            )}
+      <section className="paper pace-card tracker-view" aria-labelledby="view-heading">
+        <div className="section-title">
+          <h2 id="view-heading">
+            <CalendarDays size={19} /> {t("tracker.browse")}
+          </h2>
+          <div className="choice-strip" role="group" aria-label={t("tracker.view")}>
+            <button type="button" aria-pressed={viewMode === "day"} onClick={() => setViewMode("day")}>
+              {t("tracker.dayView")}
+            </button>
+            <button type="button" aria-pressed={viewMode === "week"} onClick={() => setViewMode("week")}>
+              {t("tracker.weekView")}
+            </button>
           </div>
-          <div className="tracker-clock">
-            <strong className="big-duration" role="timer" aria-label={t("tracker.elapsed")}>
-              {formatElapsed(elapsed)}
-            </strong>
+        </div>
+        <div className="day-picker">
+          <div className="inline-controls">
             <button
               type="button"
-              className="solid-button"
-              disabled={saving || (!currentSession && !timerGoal)}
-              onClick={() => void runAction(handleTimer)}
+              aria-label={t(viewMode === "day" ? "tracker.prevDay" : "tracker.prevWeek")}
+              onClick={() => navigate(-1)}
             >
-              {currentSession ? <Square size={15} /> : <Play size={16} />}
-              {t(currentSession ? "timer.stop" : "timer.start")}
+              <ChevronLeft size={17} />
             </button>
-          </div>
-          <div className="tracker-fields">
-            {currentSession ? (
-              <div className="tracker-current-goal">
-                <strong>
-                  {currentGoal ? `Q${currentGoal.quarter} · ${currentGoal.title}` : t("tracker.unknownGoal")}
-                </strong>
-                <small>
-                  {t("dashboard.startedAt", { time: formatTimeOnly(currentSession.start_time, locale) })}
-                </small>
-              </div>
-            ) : (
-              <Select
-                id="goal"
-                label={t("tracker.selectGoal")}
-                value={timerGoal}
-                onChange={(e) => setSelectedGoalId(e.target.value)}
-                options={[
-                  { value: "", label: t("tracker.selectQuarterlyGoal") },
-                  ...goals.map((g) => ({ value: g.id, label: `Q${g.quarter} · ${g.title}` })),
-                ]}
-              />
-            )}
-            <Input
-              id="note"
-              label={t("tracker.note")}
-              placeholder={t("tracker.notePlaceholder")}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
+            <input
+              type="date"
+              aria-label={t("tracker.date")}
+              value={dateStr}
+              onChange={(e) => {
+                if (e.currentTarget.valueAsDate) setCurrentDate(e.currentTarget.valueAsDate);
+              }}
             />
-          </div>
-        </section>
-
-        <section className="paper pace-card tracker-view" aria-labelledby="view-heading">
-          <div className="section-title">
-            <h2 id="view-heading">
-              <CalendarDays size={19} /> {t("tracker.browse")}
-            </h2>
-            <div className="choice-strip" role="group" aria-label={t("tracker.view")}>
-              <button type="button" aria-pressed={viewMode === "day"} onClick={() => setViewMode("day")}>
-                {t("tracker.dayView")}
-              </button>
-              <button type="button" aria-pressed={viewMode === "week"} onClick={() => setViewMode("week")}>
-                {t("tracker.weekView")}
-              </button>
-            </div>
-          </div>
-          <div className="day-picker">
-            <div className="inline-controls">
-              <button
-                type="button"
-                aria-label={t(viewMode === "day" ? "tracker.prevDay" : "tracker.prevWeek")}
-                onClick={() => navigate(-1)}
-              >
-                <ChevronLeft size={17} />
-              </button>
-              <input
-                type="date"
-                aria-label={t("tracker.date")}
-                value={dateStr}
-                onChange={(e) => {
-                  if (e.currentTarget.valueAsDate) setCurrentDate(e.currentTarget.valueAsDate);
-                }}
-              />
-              <button
-                type="button"
-                aria-label={t(viewMode === "day" ? "tracker.nextDay" : "tracker.nextWeek")}
-                onClick={() => navigate(1)}
-              >
-                <ChevronRight size={17} />
-              </button>
-            </div>
-            <button type="button" className="text-link" onClick={() => setCurrentDate(getBeijingNow())}>
-              {t("tracker.today")}
+            <button
+              type="button"
+              aria-label={t(viewMode === "day" ? "tracker.nextDay" : "tracker.nextWeek")}
+              onClick={() => navigate(1)}
+            >
+              <ChevronRight size={17} />
             </button>
           </div>
-          <dl className="tracker-totals">
-            <div>
-              <dt>{t("tracker.loggedGoalTime")}</dt>
-              <dd>{waitingForRecords ? "—" : formatDuration(Math.round(recordedMinutes), locale)}</dd>
-            </div>
-            <div>
-              <dt>{t("tracker.pendingPlans")}</dt>
-              <dd>{waitingForRecords ? "—" : pendingPlans}</dd>
-            </div>
-          </dl>
-          <Link className="text-link" href={journalUrl}>
-            <BookOpen size={15} /> {t("tracker.openJournal")} <ArrowRight size={14} />
-          </Link>
-        </section>
-      </div>
+          <button type="button" className="text-link" onClick={() => setCurrentDate(getBeijingNow())}>
+            {t("tracker.today")}
+          </button>
+        </div>
+        <dl className="tracker-totals">
+          <div>
+            <dt>{t("tracker.loggedGoalTime")}</dt>
+            <dd>{waitingForRecords ? "—" : formatDuration(Math.round(recordedMinutes), locale)}</dd>
+          </div>
+          <div>
+            <dt>{t("tracker.pendingPlans")}</dt>
+            <dd>{waitingForRecords ? "—" : pendingPlans}</dd>
+          </div>
+        </dl>
+        <Link className="text-link" href={journalUrl}>
+          <BookOpen size={15} /> {t("tracker.openJournal")} <ArrowRight size={14} />
+        </Link>
+      </section>
 
       <section className="paper tracker-records" aria-labelledby="records-heading" aria-busy={isLoading}>
         <div className="section-title">
@@ -588,6 +534,64 @@ export default function TrackerPage() {
           ))
         )}
       </section>
+
+      <section className="paper day-summary tracker-timer" aria-labelledby="timer-heading">
+        <div className="section-title">
+          <h2 id="timer-heading">
+            <Timer size={19} /> {t("tracker.sessionTimer")}
+          </h2>
+          {currentSession && (
+            <span role="status" className="tracker-live">
+              {t("tracker.running")}
+            </span>
+          )}
+        </div>
+        <div className="tracker-clock">
+          <strong className="big-duration" role="timer" aria-label={t("tracker.elapsed")}>
+            {formatElapsed(elapsed)}
+          </strong>
+          <button
+            type="button"
+            className="solid-button"
+            disabled={saving || (!currentSession && !timerGoal)}
+            onClick={() => void runAction(handleTimer)}
+          >
+            {currentSession ? <Square size={15} /> : <Play size={16} />}
+            {t(currentSession ? "timer.stop" : "timer.start")}
+          </button>
+        </div>
+        <div className="tracker-fields">
+          {currentSession ? (
+            <div className="tracker-current-goal">
+              <strong>
+                {currentGoal ? `Q${currentGoal.quarter} · ${currentGoal.title}` : t("tracker.unknownGoal")}
+              </strong>
+              <small>
+                {t("dashboard.startedAt", { time: formatTimeOnly(currentSession.start_time, locale) })}
+              </small>
+            </div>
+          ) : (
+            <Select
+              id="goal"
+              label={t("tracker.selectGoal")}
+              value={timerGoal}
+              onChange={(e) => setSelectedGoalId(e.target.value)}
+              options={[
+                { value: "", label: t("tracker.selectQuarterlyGoal") },
+                ...goals.map((g) => ({ value: g.id, label: `Q${g.quarter} · ${g.title}` })),
+              ]}
+            />
+          )}
+          <Input
+            id="note"
+            label={t("tracker.note")}
+            placeholder={t("tracker.notePlaceholder")}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </div>
+      </section>
+
 
       {dialog === "manual" && (
         <TrackerEntryDialog

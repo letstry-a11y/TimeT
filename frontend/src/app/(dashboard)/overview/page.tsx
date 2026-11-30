@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { WeekBars } from "@/components/WeekBars";
 import { Card } from "@/components/ui/Card";
 import { Select } from "@/components/ui/Select";
 import { ProgressBar } from "@/components/ui/ProgressBar";
@@ -72,9 +73,9 @@ export default function DashboardPage() {
       </div>
 
       {/* Quick Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         <Card>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="p-3 bg-purple-100 rounded-lg">
               <Target className="h-6 w-6 text-purple-600" />
             </div>
@@ -86,7 +87,7 @@ export default function DashboardPage() {
         </Card>
 
         <Card>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="p-3 bg-blue-100 rounded-lg">
               <Flag className="h-6 w-6 text-blue-600" />
             </div>
@@ -98,7 +99,7 @@ export default function DashboardPage() {
         </Card>
 
         <Card>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="p-3 bg-green-100 rounded-lg">
               <Clock className="h-6 w-6 text-green-600" />
             </div>
@@ -112,7 +113,7 @@ export default function DashboardPage() {
         </Card>
 
         <Card>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="p-3 bg-orange-100 rounded-lg">
               <TrendingUp className="h-6 w-6 text-orange-600" />
             </div>
@@ -218,26 +219,7 @@ export default function DashboardPage() {
             </Link>
           </div>
           {weeklyReport ? (
-            <div className="space-y-3">
-              {weeklyReport.daily_breakdown.map((day) => (
-                <div key={day.date} className="flex items-center gap-3">
-                  <span className="text-sm text-gray-500 w-20">
-                    {new Date(day.date).toLocaleDateString(locale, { weekday: "short" })}
-                  </span>
-                  <div className="flex-1">
-                    <div className="h-6 bg-gray-100 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-primary-500 rounded-full transition-all"
-                        style={{ width: `${Math.min(100, (day.hours / 8) * 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                  <span className="text-sm font-medium w-12 text-right">
-                    {day.hours.toFixed(1)}h
-                  </span>
-                </div>
-              ))}
-            </div>
+            <WeekBars days={weeklyReport.daily_breakdown} locale={locale} />
           ) : (
             <p className="text-gray-500 text-center py-8">{t('common.loading')}</p>
           )}

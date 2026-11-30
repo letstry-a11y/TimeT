@@ -174,3 +174,22 @@
     min-height: 40px;
   }
 }
+
+.tracker-page :is(.tracker-fields, .journal-form) :is(input, select) {
+  border-color: var(--border);
+  color: var(--ink);
+  background: #10202e;
+}
+.tracker-list li[aria-current="true"] {
+  border-radius: 8px;
+}
+.tracker-list [data-state="pending"] .entry-pin {
+  background: #b5a5e4;
+}
+.tracker-list [data-state="not_completed"] .entry-pin {
+  background: #98a9b4;
+}
+.tracker-list .tracker-delete:hover {
+  background: #58383e;
+  color: #ffd4cd;
+}

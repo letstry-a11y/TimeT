@@ -1,3 +1,4 @@
+import { loginLink } from "./loginReturn";
 import axios from "axios";
 import toast from "react-hot-toast";
 import { useAuthStore } from "@/store/auth";
@@ -51,7 +52,7 @@ api.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && originalRequest.url !== "/api/v1/auth/login" && !originalRequest._retry) {
       originalRequest._retry = true;
 
       const refreshToken = useAuthStore.getState().refreshToken;
@@ -66,12 +67,12 @@ api.interceptors.response.use(
           return api(originalRequest);
         } catch (refreshError) {
           useAuthStore.getState().logout();
-          window.location.href = "/login";
+          window.location.replace(loginLink());
           return Promise.reject(refreshError);
         }
       } else {
         useAuthStore.getState().logout();
-        window.location.href = "/login";
+        window.location.replace(loginLink());
       }
     }
 

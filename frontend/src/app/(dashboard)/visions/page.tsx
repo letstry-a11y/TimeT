@@ -204,7 +204,7 @@ export default function VisionsPage() {
                   style={{ backgroundColor: vision.color || COLORS[0] }}
                 />
                 <div className="pt-2">
-                  <div className="flex items-start justify-between">
+                  <div className="vision-heading flex items-start justify-between">
                     <div className="flex items-center gap-2">
                       <div
                         className="w-3 h-3 rounded-full"
@@ -212,7 +212,7 @@ export default function VisionsPage() {
                       />
                       <h3 className="font-semibold text-lg">{vision.title}</h3>
                     </div>
-                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="vision-actions flex gap-1">
                       <button
                         onClick={() => handleMoveVision(vision.id, 'up')}
                         disabled={visions.indexOf(vision) === 0}
@@ -230,12 +230,14 @@ export default function VisionsPage() {
                         <ArrowDown className="h-4 w-4 text-gray-500" />
                       </button>
                       <button
+                        title={t("common.edit")}
                         onClick={() => handleOpenEdit(vision)}
                         className="p-1.5 hover:bg-gray-100 rounded-lg"
                       >
                         <Edit2 className="h-4 w-4 text-gray-500" />
                       </button>
                       <button
+                        title={t("common.delete")}
                         onClick={() => handleDelete(vision.id)}
                         className="p-1.5 hover:bg-red-50 rounded-lg"
                       >

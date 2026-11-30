@@ -81,22 +81,23 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary-50 to-primary-100 px-4">
-      <div className="absolute top-4 right-4">
-        <LanguageSwitcher className="bg-white shadow-sm" />
+    <div className="auth-screen">
+      <div className="auth-language">
+        <LanguageSwitcher className="bg-surface shadow-sm" />
       </div>
-      <Card className="w-full max-w-md">
+      <Card className="auth-card">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 bg-primary-100 rounded-full mb-4">
             <Clock className="h-8 w-8 text-primary-600" />
           </div>
           <h1 className="text-2xl font-bold text-gray-900">{t('auth.createAccount')}</h1>
-          <p className="text-gray-500 mt-1">{t('auth.startTracking')}</p>
+          <p className="text-gray-500 mt-1">TimeTracker</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
             id="email"
+            autoComplete="email"
             type="email"
             label={t('auth.email')}
             placeholder={t('auth.emailPlaceholder')}
@@ -107,6 +108,7 @@ export default function RegisterPage() {
 
           <Input
             id="username"
+            autoComplete="username"
             type="text"
             label={t('auth.username')}
             placeholder={t('auth.usernamePlaceholder')}
@@ -117,6 +119,7 @@ export default function RegisterPage() {
 
           <Input
             id="password"
+            autoComplete="new-password"
             type="password"
             label={t('auth.password')}
             placeholder={t('auth.passwordPlaceholder')}
@@ -127,6 +130,7 @@ export default function RegisterPage() {
 
           <Input
             id="confirmPassword"
+            autoComplete="new-password"
             type="password"
             label={t('auth.confirmPassword')}
             placeholder={t('auth.confirmPasswordPlaceholder')}

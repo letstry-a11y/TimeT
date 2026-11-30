@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sidebar } from "./Sidebar";
 import { useAuthStore } from "@/store/auth";
+import { loginLink } from "@/lib/loginReturn";
 import { authApi } from "@/lib/api";
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -19,7 +20,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
 
     const checkAuth = async () => {
       if (!accessToken) {
-        router.push("/login");
+        router.replace(loginLink());
         return;
       }
 
@@ -31,7 +32,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
         // Only logout if the error is not handled by the interceptor
         // The interceptor will handle token refresh for 401 errors
         logout();
-        router.push("/login");
+        router.replace(loginLink());
       } finally {
         setLoading(false);
       }

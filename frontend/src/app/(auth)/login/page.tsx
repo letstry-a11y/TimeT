@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
+import { afterLogin } from "@/lib/loginReturn";
 import { authApi } from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
 import { useTranslation, useLanguageStore } from "@/i18n";
@@ -55,7 +56,7 @@ export default function LoginPage() {
       setUser(user);
 
       toast.success(t('auth.loginSuccess'));
-      router.push("/dashboard");
+      router.replace(afterLogin());
     } catch (error: any) {
       const message = error.response?.data?.detail || t('auth.loginFailed');
       toast.error(message);
@@ -65,22 +66,23 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary-50 to-primary-100 px-4">
-      <div className="absolute top-4 right-4">
-        <LanguageSwitcher className="bg-white shadow-sm" />
+    <div className="auth-screen">
+      <div className="auth-language">
+        <LanguageSwitcher className="bg-surface shadow-sm" />
       </div>
-      <Card className="w-full max-w-md">
+      <Card className="auth-card">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 bg-primary-100 rounded-full mb-4">
             <Clock className="h-8 w-8 text-primary-600" />
           </div>
           <h1 className="text-2xl font-bold text-gray-900">{t('auth.welcomeBack')}</h1>
-          <p className="text-gray-500 mt-1">{t('auth.loginToAccount')}</p>
+          <p className="text-gray-500 mt-1">TimeTracker</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <Input
             id="email"
+            autoComplete="email"
             type="email"
             label={t('auth.email')}
             placeholder={t('auth.emailPlaceholder')}
@@ -91,6 +93,7 @@ export default function LoginPage() {
 
           <Input
             id="password"
+            autoComplete="current-password"
             type="password"
             label={t('auth.password')}
             placeholder="••••••••"

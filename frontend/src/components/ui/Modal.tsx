@@ -58,7 +58,7 @@ export function Modal({ isOpen, onClose, title, children, size = "md" }: ModalPr
       <div
         ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined}
         className={cn(
-          "relative bg-white rounded-xl shadow-xl w-full mx-4 max-h-[90vh] overflow-auto",
+          "relative bg-surface rounded-xl shadow-xl w-full mx-4 max-h-[90vh] overflow-auto",
           sizes[size]
         )}
       >

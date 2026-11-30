@@ -36,7 +36,7 @@ function GoalRow({ item, href, zh }: { item: Deliverable; href: string; zh: bool
 function Followup({ item, zh }: { item: Deliverable; zh: boolean }) {
   if (item.followup_paused || item.followup_state === "paused") return <>{zh ? "已暂停跟进" : "Follow-up paused"}</>;
   if (item.followup_state === "sent") return <>{zh ? "已询问，待回复" : "Check-in sent, awaiting reply"}</>;
-  if (item.next_followup_at) return <>{localMoment(item.next_followup_at, zh)}{item.followup_state === "pending" && (zh ? " · 提醒待设置" : " · scheduling pending")}</>;
+  if (item.next_followup_at) return <>{localMoment(item.next_followup_at, zh)}{item.followup_state === "pending" && (zh ? " · 待跟进" : " · awaiting check-in")}</>;
   return <>{zh ? "尚未约定" : "Not scheduled"}</>;
 }
 

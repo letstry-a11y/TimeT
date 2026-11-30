@@ -13,7 +13,7 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
       <div
         ref={ref}
         className={cn(
-          "bg-white rounded-xl shadow-sm border border-gray-100 p-6",
+          "bg-surface rounded-xl shadow-sm border border-gray-100 p-6",
           hover && "hover:shadow-md transition-shadow cursor-pointer",
           className
         )}

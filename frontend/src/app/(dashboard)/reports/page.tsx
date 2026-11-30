@@ -2,13 +2,14 @@
 import Link from "next/link";
 
 import { useState, useEffect } from "react";
+import { WeekBars } from "@/components/WeekBars";
 import { Card } from "@/components/ui/Card";
 import { Select } from "@/components/ui/Select";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { reportApi } from "@/lib/api";
 import { useTranslation } from "@/i18n";
 import { VisionAlignmentReport, GoalProgressReport, WeeklyReport, PeriodReport } from "@/types";
-import { getCurrentYear, getCurrentQuarter, getStatusLabel, getStatusColor, formatDuration, parseUtcDateString } from "@/lib/utils";
+import { getCurrentYear, getCurrentQuarter, getStatusLabel, getStatusColor, formatDuration } from "@/lib/utils";
 import { BarChart3, PieChart, TrendingUp, Calendar } from "lucide-react";
 
 export default function ReportsPage() {
@@ -219,35 +220,7 @@ export default function ReportsPage() {
 
           {weeklyReport ? (
             <div className="space-y-3">
-              {weeklyReport.daily_breakdown.map((day) => {
-                const dayName = parseUtcDateString(day.date + "T00:00:00").toLocaleDateString(locale, {
-                  weekday: "short",
-                  month: "numeric",
-                  day: "numeric",
-                  timeZone: "UTC",
-                });
-                const maxHours = 10;
-                const percentage = Math.min(100, (day.hours / maxHours) * 100);
-
-                return (
-                  <div key={day.date} className="flex items-center gap-3">
-                    <span className="text-sm text-gray-500 w-24">{dayName}</span>
-                    <div className="flex-1 h-6 bg-gray-100 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-primary-500 rounded-full transition-all flex items-center justify-end pr-2"
-                        style={{ width: `${Math.max(percentage, 5)}%` }}
-                      >
-                        {day.hours > 0 && (
-                          <span className="text-xs text-white font-medium">
-                            {day.hours.toFixed(1)}h
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-
+              <WeekBars days={weeklyReport.daily_breakdown} locale={locale} />
               <div className="pt-4 border-t mt-4 flex justify-between text-sm">
                 <span className="text-gray-500">
                   {weeklyReport.start_date} - {weeklyReport.end_date}
@@ -269,11 +242,11 @@ export default function ReportsPage() {
         <Card>
           <h2 className="text-lg font-semibold mb-2">{locale === "zh-CN" ? "执行频率与剩余安排" : "Consistency and remaining effort"}</h2>
           <p className="text-sm text-gray-500 mb-3">{locale === "zh-CN" ? "本周从" : "Week from"} {periodReport.week_start} · {locale === "zh-CN" ? "频率为有记录的天数；剩余每周投入从统计次日起计算。" : "Frequency counts days with records; remaining effort starts the day after the report date."}</p>
-          <div className="overflow-x-auto"><table className="w-full text-sm">
+          <div className="overflow-x-auto"><table className="report-table w-full text-sm">
             <thead><tr className="border-b text-left"><th className="p-2">{locale === "zh-CN" ? "目标 / 验收要求" : "Goal / acceptance"}</th><th className="p-2">{locale === "zh-CN" ? "原始达成率" : "Actual progress"}</th><th className="p-2">{locale === "zh-CN" ? "本周天数" : "Days this week"}</th><th className="p-2">{locale === "zh-CN" ? "最近记录" : "Latest record"}</th><th className="p-2">{locale === "zh-CN" ? "剩余 h/周" : "Remaining h/week"}</th></tr></thead>
             <tbody>{periodReport.goals.map(goal => <tr key={goal.goal_id} className="border-b align-top">
               <td className="p-2"><p className="font-medium">{goal.title}</p>{goal.acceptance && <details className="max-w-lg mt-1 text-gray-500"><summary className="cursor-pointer">{locale === "zh-CN" ? "查看计划与验收要求" : "Plan and acceptance criteria"}</summary><p className="mt-2 whitespace-pre-wrap">{goal.acceptance}</p></details>}</td>
-              <td className="p-2">{goal.raw_percentage == null ? "—" : `${goal.raw_percentage}%`}</td><td className="p-2">{goal.active_days_this_week}</td><td className="p-2 whitespace-nowrap">{goal.last_record || "—"}</td><td className="p-2">{goal.remaining_hours_per_week == null ? "—" : goal.remaining_hours_per_week.toFixed(1)}</td>
+              <td data-label={locale === "zh-CN" ? "原始达成率" : "Actual progress"} className="p-2">{goal.raw_percentage == null ? "—" : `${goal.raw_percentage}%`}</td><td data-label={locale === "zh-CN" ? "本周天数" : "Days this week"} className="p-2">{goal.active_days_this_week}</td><td data-label={locale === "zh-CN" ? "最近记录" : "Latest record"} className="p-2 whitespace-nowrap">{goal.last_record || "—"}</td><td data-label={locale === "zh-CN" ? "剩余 h/周" : "Remaining h/week"} className="p-2">{goal.remaining_hours_per_week == null ? "—" : goal.remaining_hours_per_week.toFixed(1)}</td>
             </tr>)}</tbody>
           </table></div>
         </Card>
@@ -288,7 +261,7 @@ export default function ReportsPage() {
 
         {goalReport && goalReport.data.length > 0 ? (
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="report-table w-full">
               <thead>
                 <tr className="border-b">
                   <th className="text-left py-3 px-4 font-medium text-gray-500">{t('reports.goal')}</th>
@@ -304,7 +277,7 @@ export default function ReportsPage() {
                     <td className="py-3 px-4">
                       <span className="font-medium">{goal.title}</span>
                     </td>
-                    <td className="py-3 px-4">
+                    <td data-label={t("reports.type")} className="py-3 px-4">
                       <span
                         className={`text-xs px-2 py-1 rounded ${
                           goal.goal_type === "yearly"
@@ -315,15 +288,15 @@ export default function ReportsPage() {
                         {goal.goal_type === "yearly" ? t('reports.yearly') : `Q${goal.quarter}`}
                       </span>
                     </td>
-                    <td className="py-3 px-4">
+                    <td data-label={t("reports.status")} className="py-3 px-4">
                       <span className={`text-xs px-2 py-1 rounded-full ${getStatusColor(goal.status)}`}>
                         {getStatusLabel(goal.status, locale)}
                       </span>
                     </td>
-                    <td className="py-3 px-4 w-48">
+                    <td data-label={t("reports.progress")} className="py-3 px-4 w-48">
                       <ProgressBar value={goal.progress_percentage} size="sm" />
                     </td>
-                    <td className="py-3 px-4 text-right">
+                    <td data-label={t("reports.timeSpent")} className="py-3 px-4 text-right">
                       <span className="font-medium">{goal.accumulated_hours.toFixed(1)}h</span>
                       {goal.target_hours && (
                         <span className="text-gray-400 text-sm"> / {goal.target_hours}h</span>

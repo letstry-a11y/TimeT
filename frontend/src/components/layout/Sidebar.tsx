@@ -23,11 +23,11 @@ import { useTranslation } from "@/i18n";
 import { useAuthStore } from "@/store/auth";
 
 const pages = [
-  { path: "/dashboard", icon: CalendarDays, zh: "时间手帐", en: "Time journal" },
-  { path: "/tracker", icon: Clock, zh: "计时与计划", en: "Timer & plans" },
-  { path: "/deliverables", icon: ListChecks, zh: "周与月目标", en: "Weekly & monthly goals" },
+  { path: "/dashboard", shortZh: "手帐", shortEn: "Journal", icon: CalendarDays, zh: "时间手帐", en: "Time journal" },
+  { path: "/tracker", shortZh: "记录", shortEn: "Records", icon: Clock, zh: "计时与计划", en: "Timer & plans" },
+  { path: "/deliverables", shortZh: "周月目标", shortEn: "Goals", icon: ListChecks, zh: "周与月目标", en: "Weekly & monthly goals" },
   { path: "/goals", icon: Flag, zh: "目标与奖励", en: "Goals & rewards" },
-  { path: "/reviews", icon: BookMarked, zh: "周期复盘", en: "Periodic reviews" },
+  { path: "/reviews", shortZh: "复盘", shortEn: "Reviews", icon: BookMarked, zh: "周期复盘", en: "Periodic reviews" },
   { path: "/visions", icon: Compass, zh: "我的愿景", en: "Visions" },
   { path: "/overview", icon: PanelsTopLeft, zh: "目标概览", en: "Goal overview" },
   { path: "/reports", icon: BarChart3, zh: "数据报表", en: "Reports" },
@@ -40,6 +40,7 @@ export function Sidebar() {
   const [small, setSmall] = useState(false);
   const [open, setOpen] = useState(false);
   return (
+    <>
     <aside className={["journal-sidebar", small ? "narrow" : "", open ? "mobile-open" : ""].join(" ")}>
       <div className="brand-row">
         <Link href="/dashboard" className="brand" title="TimeTracker" onClick={() => setOpen(false)}>
@@ -58,13 +59,14 @@ export function Sidebar() {
         <button
           className="mobile-toggle"
           onClick={() => setOpen(!open)}
+          aria-controls="primary-menu"
           aria-expanded={open}
           aria-label={zh ? "导航菜单" : "Navigation menu"}
         >
           {open ? <X size={22} /> : <Menu size={22} />}
         </button>
       </div>
-      <nav aria-label={zh ? "主导航" : "Main navigation"}>
+      <nav id="primary-menu" aria-label={zh ? "主导航" : "Main navigation"}>
         {pages.map((p) => (
           <Link
             href={p.path}
@@ -95,5 +97,14 @@ export function Sidebar() {
         </button>
       </div>
     </aside>
+    <nav className="mobile-tabs" aria-label={zh ? "常用页面" : "Quick navigation"}>
+      {pages.filter(p => p.shortZh).map(p => (
+        <Link key={p.path} href={p.path} aria-current={path === p.path ? "page" : undefined} onClick={() => setOpen(false)}>
+          <p.icon size={20} aria-hidden="true" />
+          <span>{zh ? p.shortZh : p.shortEn}</span>
+        </Link>
+      ))}
+    </nav>
+    </>
   );
 }

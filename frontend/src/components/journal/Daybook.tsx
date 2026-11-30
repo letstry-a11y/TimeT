@@ -210,7 +210,7 @@ export default function Daybook() {
     </button>
   );
   return (
-    <div className="journal-page">
+    <div className="journal-page daybook-page">
       <header className="journal-header">
         <div>
           <p className="context-line">
