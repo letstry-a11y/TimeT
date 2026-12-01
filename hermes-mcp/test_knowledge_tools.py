@@ -119,6 +119,12 @@ class KnowledgeProtocolTest(unittest.IsolatedAsyncioTestCase):
                     for target in (quarter, year):
                         captured = await call("search_knowledge", goal_id=target, kind="insight", q="Design")
                         self.assertEqual([node["id"] for node in captured["items"]], [idea])
+                    day_of_work = dict(from_day="2024-04-03", to_day="2024-04-03", goal_id=quarter)
+                    by_work = await call("search_knowledge", **day_of_work, period_basis="source", source_type="timelog")
+                    self.assertEqual([node["id"] for node in by_work["items"]], [idea])
+                    self.assertEqual((await call("search_knowledge", **day_of_work, period_basis="added"))["items"], [])
+                    partial = await client.call_tool("search_knowledge", {"period_basis": "source", "from_day": "2024-04-03"})
+                    self.assertTrue(partial.isError)
                     timed = await call("read_knowledge_source", source_type="timelog", source_id=session_id)
                     self.assertEqual((timed["goal_id"], timed["goal_title"], timed["year"], timed["quarter"]),
                                      (quarter, "Design practice", 2024, 2))
@@ -126,6 +132,15 @@ class KnowledgeProtocolTest(unittest.IsolatedAsyncioTestCase):
                     receipt = await call("send_conversation_message", **message)
                     self.assertEqual(receipt["reply"]["status"], "saved")
                     self.assertEqual(receipt, await call("send_conversation_message", **message))
+                    preview = await call("send_conversation_message", client_message_id=str(uuid4()), text="2024年第二季度复盘")
+                    standalone = await call("send_conversation_message", client_message_id=str(uuid4()), text="确认归档")
+                    self.assertEqual(standalone["reply"]["status"], "clarify")
+                    recent = await call("read_conversation_history", after=receipt["id"], limit=3)
+                    self.assertEqual([r["id"] for r in recent["items"]], [preview["id"], standalone["id"]])
+                    followup = await call("send_conversation_message", client_message_id=str(uuid4()),
+                                          reply_to_id=preview["id"], text="确认归档")
+                    self.assertTrue(followup["reply"]["links"][0]["web_url"].startswith("https://time.trackinbal.win/reviews?saved="))
+
             finally:
                 process.terminate()
                 try:

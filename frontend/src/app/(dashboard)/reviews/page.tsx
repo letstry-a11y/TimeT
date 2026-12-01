@@ -244,10 +244,12 @@ function Reviews() {
           </p>
           <h1>{w("周期复盘", "Periodic reviews")}</h1>
         </div>
-        <a className="quiet-button" href="#archive">
-          <ArchiveIcon size={16} />
-          {w("历史档案", "Saved reviews")}
-        </a>
+        <div className="flex flex-wrap gap-2">
+          {r && !saved && <Link className="quiet-button" href={"/conversation?compose=review&kind=" + r.kind + "&day=" + anchor}>
+            {w("在对话中复盘", "Review in chat")}
+          </Link>}
+          <a className="quiet-button" href="#archive"><ArchiveIcon size={16} />{w("历史档案", "Saved reviews")}</a>
+        </div>
       </header>
       <nav className="choice-strip period-tabs" aria-label={w("复盘周期", "Review period")}>
         {periods.map((k) => (

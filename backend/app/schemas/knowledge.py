@@ -10,6 +10,7 @@ Kind = Literal["topic", "book", "insight"]
 BookStatus = Literal["to_read", "reading", "finished"]
 SourceType = Literal["timelog", "activity"]
 ArchiveFilter = Literal["active", "archived", "all"]
+PeriodBasis = Literal["added", "source"]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 Author = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
 

@@ -8,9 +8,11 @@ import { ArrowUp, BookOpen, CalendarDays, Check, CornerDownLeft, Mic, Clock, Squ
 import axios from "axios";
 import api from "@/lib/api";
 import { KnowledgeSource, sourceLink } from "@/lib/knowledge";
+import { name as periodName, periods, type Period } from "@/lib/journal";
 import { formatTimeOnly } from "@/lib/utils";
 import { useTimeTrackerChanges } from "@/lib/useTimeTrackerChanges";
 import { recordVoice, transcribeVoice, AudioCapture } from "@/lib/voice";
+import { ReadAloud, stopReadAloud } from "@/components/journal/ReadAloud";
 import { useTranslation } from "@/i18n";
 import { useAuthStore } from "@/store/auth";
 import "./conversation.css";
@@ -59,12 +61,18 @@ function Chat({ account, query }: { account: string; query: string }) {
   const { isZh: zh } = useTranslation();
   const words = (cn: string, en: string) => zh ? cn : en;
   const [origin] = useState(() => contextOf(new URLSearchParams(query)));
-  const compose = new URLSearchParams(query).get("compose");
+  const search = new URLSearchParams(query);
+  const compose = search.get("compose");
+  const period = search.get("kind") as Period;
+  const day = search.get("day") || "";
+  const reviewStart = compose === "review" && periods.includes(period) && /^\d{4}-\d{2}-\d{2}$/.test(day)
+    ? (zh ? "查看 " + day + " 所在" + (period === "five_year" ? "五年周期" : periodName(period, true)) + "的复盘" :
+      "Review the " + (period === "five_year" ? "five-year period" : period) + " of " + day) : "";
   const bookTemplate = zh ? "添加书《》" : "Add a book: “”";
   const topicTemplate = zh ? "建立主题 " : "Create topic ";
   const initialText = compose === "book" ? bookTemplate : compose === "topic" ? topicTemplate :
-    compose === "extract" ? words("从这条记录提炼一条经验", "Reflect on this record") : "";
-  const [key] = useState(() => "timet-chat:" + account + ":" + (origin.context_node_id || "") + ":" + (origin.context_source_id || "") + ":" + (compose || ""));
+    compose === "extract" ? words("从这条记录提炼一条经验", "Reflect on this record") : reviewStart;
+  const [key] = useState(() => "timet-chat:" + account + ":" + (origin.context_node_id || "") + ":" + (origin.context_source_id || "") + ":" + (compose || "") + (reviewStart ? ":" + period + ":" + day : ""));
   const [draft, setDraft] = useState<Draft>(() => {
     try {
       const cached = JSON.parse(sessionStorage.getItem(key) || "null");
@@ -244,6 +252,7 @@ function Chat({ account, query }: { account: string; query: string }) {
   }
   async function beginVoice() {
     if (audioTask.current || lock.current || draft.pending) return;
+    stopReadAloud();
     const ctl = new AbortController();
     audioTask.current = ctl; setVoice("request"); setError("");
     try {
@@ -322,7 +331,7 @@ function Chat({ account, query }: { account: string; query: string }) {
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
       <header className="chat-bar"><div className="chat-brand"><Clock size={22} aria-hidden="true"/><span>TimeTracker</span></div>
         <nav><Link href="/dashboard"><CalendarDays size={16}/>{words("今日", "Today")}</Link><Link href="/knowledge"><BookOpen size={16}/>{words("知识树", "Library")}</Link>
-          <Link href="/dashboard" onClick={cancelVoice} aria-label={words("关闭对话，回到今日手帐", "Close conversation and open journal")}><X size={20}/></Link></nav>
+          <Link href="/dashboard" onClick={() => { cancelVoice(); stopReadAloud(); }} aria-label={words("关闭对话，回到今日手帐", "Close conversation and open journal")}><X size={20}/></Link></nav>
       </header>
       <div ref={list} className="chat-scroll" onScroll={() => {
         const scroll = list.current;
@@ -352,7 +361,8 @@ function Chat({ account, query }: { account: string; query: string }) {
               {(i === 0 || date(m.created_at) !== date(messages[i-1].created_at)) && <div className="chat-date"><CalendarDays size={13}/>{date(m.created_at)}</div>}
               <div className="chat-user"><span className="sr-only">{words("你说", "You")}</span>{m.text}</div>
               <div className="chat-reply"><div className="chat-label">{m.reply.status === "saved" ? <Check size={14}/> : <CornerDownLeft size={14}/>}
-                {m.reply.status === "saved" ? words("已记录", "Saved") : m.reply.status === "clarify" ? words("需要确认", "Clarification") : words("时间助手", "Journal assistant")}</div>
+                {m.reply.status === "saved" ? words("已记录", "Saved") : m.reply.status === "clarify" ? words("需要确认", "Clarification") : words("时间助手", "Journal assistant")}
+                <ReadAloud text={m.reply.message} kind="reply" zh={zh} disabled={voice !== "idle"}/></div>
                 <p>{m.reply.message}</p>{m.reply.links.filter((l) => internal.test(l.href)).map((l) => <Link key={l.href + l.label} href={l.href}>{l.label}</Link>)}</div>
             </article>;
           })}

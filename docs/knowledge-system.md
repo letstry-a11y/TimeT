@@ -14,9 +14,19 @@
 
 工作记录采用同样的流程。主题可以分多层，暂时想不到归属的书和心得可以先留在待整理。周、月、季度、年度、五年复盘分别列出当期新登记的知识，以及该期间实际发生且已关联知识的时段。归档版本保留生成时的内容。
 
+复盘里可以按两种日期打开知识库。例如，周三补写了上周五项目的经验，它会同时出现在本周“查看登记条目”和上周“按原始记录查知识”中。对话也支持“这周新写了哪些心得？”和“上周的工作后来留下了哪些经验？”。
+
+在年度或季度目标下点“查看关联知识”，可看到哪些书和心得引用了该目标的实际记录。打开条目可查看日期、原始笔记及来源目标。年度视图汇总其名下当年的季度目标；关联同一心得的多个时段仍只显示一个知识条目。
+
+## 在对话里复盘
+
+发送“查看上周复盘”“2025年第四季度复盘”或“查看本五年周期的复盘”，即可查看该周期已记的时间和新积累的知识。要留下自己的判断，可以再说“反思：这周的阅读安排在早晨容易坚持”“下一步：周三读第二章”。回复“确认归档”后，会收到该版本的固定链接。重复发送同一确认只对应一次保存。如果原始记录有补录，助手会请你重新看最新预览。
+
 ## 在手机上说
 
 点麦克风开始，点停止后由 TimeTracker 私有语音服务生成文字。核对并编辑草稿，再点发送。关闭对话或切到后台会停止采集。麦克风权限可在设备或浏览器设置中调整。iPhone 用户可以直接在 Safari 登录，也可以使用项目的 [iPhone 客户端](../native/ios/README.md)。
+
+在对话回执点“朗读回复”，或在心得页点“朗读心得”，即可听设备上的中英文语音，再点一次可停止。如果设备缺少对应语音，页面会提示如何在系统设置中下载。
 
 ## Agent 入口
 
@@ -24,6 +34,7 @@
 
 ```sh
 python3 agent-tools/scripts/knowledge.py --container knowledge list --q "阅读方法"
+python3 agent-tools/scripts/knowledge.py --container knowledge list --goal-id GOAL_UUID --kind insight
 python3 agent-tools/scripts/knowledge.py --container knowledge candidates --limit 5
 python3 agent-tools/scripts/knowledge.py --container knowledge export --id NODE_UUID --scope branch --output ./主题笔记.md
 ```
@@ -43,7 +54,7 @@ docker run --rm --network none -v "$PWD/docker/install-speech-model.py:/install.
 docker compose -f docker-compose.yml -f docker-compose.voice.yml up -d --build --wait
 ```
 
-在项目的 Compose 工程名为 `timet` 时，后端默认镜像名为 `timet-backend:latest`。其他工程名使用各自已构建的后端镜像。模型容器没有宿主机端口。录音和模型转写过程使用内存，发送后的文字进入自己的对话历史。
+主 Compose 默认使用本机构建的镜像 `timet-backend:latest` 和 `timet-nginx:latest`。可用 `TIMET_BACKEND_IMAGE` 和 `TIMET_WEB_IMAGE` 选择已验收的发布镜像。模型容器没有宿主机端口。录音和模型转写过程使用内存，发送后的文字进入自己的对话历史。
 
 ## 验收
 

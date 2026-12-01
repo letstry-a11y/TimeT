@@ -19,8 +19,14 @@ final class JournalUITests: XCTestCase {
         return Double(Int(pixels[0]) + Int(pixels[1]) + Int(pixels[2])) / (255 * 3)
     }
 
-    @available(iOS 17, *)
-    @MainActor func testIsolatedLoginDeepLinkAndBook() async throws {
+    private struct Account {
+        let name: String
+        let email: String
+        let password: String
+        let token: String
+    }
+
+    private func makeAccount() async throws -> Account {
         // Only this explicitly identified, temporary API may receive test records.
         let (health, _) = try await URLSession.shared.data(from: origin.appendingPathComponent("health"))
         let identity = try JSONSerialization.jsonObject(with: health) as? [String: Any]
@@ -45,6 +51,30 @@ final class JournalUITests: XCTestCase {
         let (tokens, _) = try await URLSession.shared.data(for: request)
         let fields = try JSONSerialization.jsonObject(with: tokens) as? [String: Any]
         let token = try XCTUnwrap(fields?["access_token"] as? String)
+        return Account(name: name, email: email, password: password, token: token)
+    }
+
+    @available(iOS 16.4, *)
+    @MainActor private func login(_ account: Account, link: URL) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fixture-origin", "https://127.0.0.1:18486", "--fixture-store", UUID().uuidString]
+        app.launch()
+        app.open(link)
+        let emailField = app.webViews.textFields.firstMatch
+        XCTAssertTrue(emailField.waitForExistence(timeout: 25))
+        emailField.tap()
+        emailField.typeText(account.email)
+        let passwordField = app.webViews.secureTextFields.firstMatch
+        passwordField.tap()
+        passwordField.typeText(account.password)
+        app.webViews.buttons["登录"].tap()
+        return app
+    }
+
+    @available(iOS 17, *)
+    @MainActor func testIsolatedLoginDeepLinkAndBook() async throws {
+        let account = try await makeAccount()
+        let name = account.name, token = account.token
         func save(_ path: String, _ fields: [String: Any], method: String = "PUT") async throws {
             var write = URLRequest(url: origin.appendingPathComponent("api/v1/" + path))
             write.httpMethod = method
@@ -55,38 +85,38 @@ final class JournalUITests: XCTestCase {
             XCTAssertTrue((200..<300).contains((saved as? HTTPURLResponse)?.statusCode ?? 0), path)
         }
         let book = UUID().uuidString.lowercased(), activity = UUID().uuidString.lowercased()
-        let title = "Field Notes " + name
-        let originalNote = "Research session " + name
-        let stamp = ISO8601DateFormatter()
+        let topic = UUID().uuidString.lowercased(), practice = UUID().uuidString.lowercased()
+        let insight = UUID().uuidString.lowercased()
+        let title = "刻意练习", lesson = "把反馈写成下次能验证的问题"
+        let originalNote = "Read about deliberate practice and feedback"
         try await save("journal/activities/" + activity, [
-            "category": "daily", "start_time": stamp.string(from: Date(timeIntervalSinceNow: -3600)),
-            "end_time": stamp.string(from: Date(timeIntervalSinceNow: -1800)), "note": originalNote,
+            "category": "daily", "start_time": "2026-12-01T00:00:00Z",
+            "end_time": "2026-12-01T00:45:00Z", "note": originalNote,
         ])
-        try await save("knowledge/nodes/" + book, ["kind": "book", "title": title, "book_status": "reading",
-                                                 "source_type": "activity", "source_id": activity])
+        try await save("knowledge/nodes/" + practice, ["kind": "topic", "title": "技术与实践"])
+        try await save("knowledge/nodes/" + UUID().uuidString, ["kind": "book", "title": "程序员修炼之道",
+                       "author": "David Thomas、Andrew Hunt", "book_status": "to_read", "parent_id": practice])
+        try await save("knowledge/nodes/" + topic, ["kind": "topic", "title": "阅读与学习"])
+        try await save("knowledge/nodes/" + book, ["kind": "book", "title": title, "book_status": "reading", "parent_id": topic,
+                       "author": "安德斯·艾利克森、罗伯特·普尔", "source_type": "activity", "source_id": activity])
+        try await save("knowledge/nodes/" + insight, ["kind": "insight", "title": lesson, "parent_id": book,
+                       "body": "读完一节，先用自己的话写下理解，再回书里核对。下次读书时，我想检验这一步是否更容易暴露理解上的空白。",
+                       "source_type": "activity", "source_id": activity])
 
-        let app = XCUIApplication()
-        app.launchArguments = ["--fixture-origin", "https://127.0.0.1:18486", "--fixture-store", UUID().uuidString]
-        app.launch()
-        app.open(URL(string: "timet://knowledge?node=" + book)!)
-        let emailField = app.webViews.textFields.firstMatch
-        XCTAssertTrue(emailField.waitForExistence(timeout: 25))
-        emailField.tap()
-        emailField.typeText(email)
-        let passwordField = app.webViews.secureTextFields.firstMatch
-        passwordField.tap()
-        passwordField.typeText(password)
-        app.webViews.buttons["登录"].tap()
+        let app = login(account, link: URL(string: "timet://knowledge?node=" + book)!)
         XCTAssertTrue(app.webViews.staticTexts[title].waitForExistence(timeout: 25))
         let note = app.webViews.links.containing(NSPredicate(format: "label CONTAINS %@", "在对话中记心得")).firstMatch
         XCTAssertTrue(note.exists)
-        for mode in ["light", "dark"] {
+        func setAppearance(_ mode: String) async throws {
             // Ask the test host to switch this disposable simulator's actual system appearance.
             var appearance = URLRequest(url: URL(string: "https://127.0.0.1:18486/fixture-appearance/" + mode)!)
             appearance.httpMethod = "POST"
             appearance.setValue("1", forHTTPHeaderField: "X-TimeT-Native-Test")
             let (_, changed) = try await URLSession.shared.data(for: appearance)
             XCTAssertEqual((changed as? HTTPURLResponse)?.statusCode, 204)
+        }
+        for mode in ["light", "dark"] {
+            try await setAppearance(mode)
             var matched = false
             var lastBrightness: Double?
             for _ in 0..<25 {
@@ -106,6 +136,25 @@ final class JournalUITests: XCTestCase {
             XCTAssertTrue(matched, "Expected appearance " + mode + ", measured gutter " + String(describing: lastBrightness))
         }
 
+        try await setAppearance("light")
+        app.open(URL(string: "timet://knowledge")!)
+        for name in ["阅读与学习", title, "技术与实践"] {
+            let expand = app.webViews.buttons["展开 " + name]
+            let collapse = app.webViews.buttons["收起 " + name]
+            if !collapse.exists {
+                XCTAssertTrue(expand.waitForExistence(timeout: 10)); expand.tap()
+            }
+        }
+        XCTAssertTrue(app.webViews.links.containing(NSPredicate(format: "label CONTAINS %@", lesson)).firstMatch.waitForExistence(timeout: 10))
+        let overview = XCTAttachment(screenshot: app.screenshot()); overview.name = "Example knowledge tree"; overview.lifetime = .keepAlways; add(overview)
+        try await setAppearance("dark")
+        app.open(URL(string: "timet://knowledge?node=" + insight)!)
+        let evidence = app.webViews.links.containing(NSPredicate(format: "label CONTAINS %@", originalNote)).firstMatch
+        XCTAssertTrue(evidence.waitForExistence(timeout: 15))
+        if !evidence.isHittable { app.webViews.firstMatch.swipeUp() }
+        let originShot = XCTAttachment(screenshot: app.screenshot()); originShot.name = "Example insight and source"; originShot.lifetime = .keepAlways; add(originShot)
+        app.open(URL(string: "timet://knowledge?node=" + book)!)
+        XCTAssertTrue(note.waitForExistence(timeout: 15))
         let updated = "Practice note from another client " + name
         try await save("knowledge/nodes/" + book, ["expected_version": 1, "body": updated])
         XCTAssertTrue(app.webViews.staticTexts[updated].waitForExistence(timeout: 35), "The reading view should refresh after another client edits the book.")
@@ -143,8 +192,6 @@ final class JournalUITests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts[externalText].waitForExistence(timeout: 35))
         XCTAssertEqual(editor.value as? String, draft)
 
-        try await checkOptionalVoiceDraft(app: app, token: token)
-
         // A malformed custom link may not replace the current page.
         app.open(URL(string: "timet://unknown-host?next=https://example.invalid")!)
         XCTAssertTrue(app.webViews.textViews.firstMatch.exists)
@@ -152,31 +199,43 @@ final class JournalUITests: XCTestCase {
         XCTAssertTrue(app.webViews.links.containing(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.waitForExistence(timeout: 15))
     }
 
-    @available(iOS 16.4, *)
-    @MainActor private func checkOptionalVoiceDraft(app: XCUIApplication, token: String) async throws {
+    @available(iOS 17, *)
+    @MainActor func testWebKitSyntheticDictationCreatesEditableDraft() async throws {
         struct AudioFixture: Decodable { let duration: Double; let transcriptions: Int }
         let statusURL = URL(string: "https://127.0.0.1:18486/fixture-audio/status")!
         func status() async throws -> AudioFixture {
             let (data, _) = try await URLSession.shared.data(from: statusURL)
             return try JSONDecoder().decode(AudioFixture.self, from: data)
         }
+        let before = try await status()
+        guard before.duration > 0 else { throw XCTSkip("Set TIMET_TEST_AUDIO with a synthetic Mandarin WAV and start the isolated private ASR.") }
+        let account = try await makeAccount()
+        let app = login(account, link: URL(string: "timet://conversation")!)
+        guard app.webViews.textViews.firstMatch.waitForExistence(timeout: 25) else { return XCTFail("Could not open the protected chat.") }
         func newestMessage() async throws -> Int? {
             var path = URLComponents(url: origin.appendingPathComponent("api/v1/conversation/messages"), resolvingAgainstBaseURL: false)!
             path.queryItems = [URLQueryItem(name: "limit", value: "1")]
             var read = URLRequest(url: path.url!)
-            read.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-            let (data, _) = try await URLSession.shared.data(for: read)
-            let history = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            return (history?["items"] as? [[String: Any]])?.first?["id"] as? Int
+            read.setValue("Bearer " + account.token, forHTTPHeaderField: "Authorization")
+            let (data, response) = try await URLSession.shared.data(for: read)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+            struct History: Decodable {
+                struct Message: Decodable { let id: Int }
+                let items: [Message]
+            }
+            return try JSONDecoder().decode(History.self, from: data).items.first?.id
         }
-        let before = try await status()
-        guard before.duration > 0 else { return }
         let message = try await newestMessage()
         app.open(URL(string: "timet://conversation?fixture-audio=1")!)
+        let armed = app.webViews.staticTexts["Synthetic audio input"]
+        guard armed.waitForExistence(timeout: 15) else { return XCTFail("Synthetic input was not installed. Microphone was not requested.") }
         let record = app.webViews.buttons["语音输入"]
         XCTAssertTrue(record.waitForExistence(timeout: 15)); record.tap()
         let stop = app.webViews.buttons["停止并转写"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 10))
+        guard stop.waitForExistence(timeout: 15) else {
+            let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Audio capture stage"; shot.lifetime = .keepAlways; add(shot)
+            return XCTFail("The worklet did not start.")
+        }
         try await Task.sleep(nanoseconds: UInt64((before.duration + 2) * 1_000_000_000))
         stop.tap()
         let editor = app.webViews.textViews.firstMatch
@@ -240,9 +299,11 @@ final class JournalUITests: XCTestCase {
         let external = app.webViews.links["External test page"]
         XCTAssertTrue(external.waitForExistence(timeout: 15))
         external.tap()
-        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close", "完成", "关闭"])).firstMatch
+        XCTAssertTrue(app.buttons["OpenInSafariButton"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.webViews.staticTexts["External destination loaded"].waitForExistence(timeout: 15))
+        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "完成"])).firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 12))
-        close.tap()
+        close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(mic.waitForExistence(timeout: 10))
     }
 

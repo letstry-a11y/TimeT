@@ -83,11 +83,13 @@ async function main() {
     };
     const goto = route => c('Page.navigate', {url: url(route)});
     const click = async selector => {
+      await wait('document.querySelector(' + q(selector) + ')?.getClientRects().length && !document.querySelector(' + q(selector) + ').disabled');
       const at = await ev('(() => { const el=document.querySelector(' + q(selector) + '); el.scrollIntoView({block:"center"}); const r=el.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2}; })()');
       await c('Input.dispatchMouseEvent', {type:'mousePressed', ...at, button:'left', clickCount:1});
       await c('Input.dispatchMouseEvent', {type:'mouseReleased', ...at, button:'left', clickCount:1});
     };
     const type = async (selector, value) => {
+      await wait('document.querySelector(' + q(selector) + ')?.getClientRects().length');
       await ev('document.querySelector(' + q(selector) + ').focus()');
       await c('Input.insertText', {text: value});
     };
@@ -133,6 +135,23 @@ async function main() {
     await goto('/knowledge?node=' + insight.id);
     await wait('document.querySelector(".kn-detail")?.innerText.includes("用自己的话复述")');
     await click('a[href*="#log-"]'); await wait('document.getElementById(' + q('log-' + source.id) + ')');
+    // A linked insight stays with its goal while searching, opening the source and returning.
+    await goto('/goals?year=2025&quarter=4#goal-' + goal.id);
+    await wait('document.querySelector(' + q('a[href="/knowledge?goal_id=' + goal.id + '"]') + ')');
+    await click('a[href="/knowledge?goal_id=' + goal.id + '"]');
+    await wait('document.querySelector(".kn-scope")?.innerText.includes("Read books consistently")');
+    await wait('document.querySelector(' + q('[data-entry-id="' + insight.id + '"]') + ')');
+    assert.equal(await ev('document.querySelectorAll(".kn-list [data-entry-id]").length'), 1);
+    await click('[data-entry-id="' + insight.id + '"]');
+    await wait('document.querySelector(".kn-detail .kn-body")');
+    assert.equal(new URL(await ev('location.href')).searchParams.get('goal_id'), goal.id);
+    await screenshot('goal-insight-mobile');
+    await click('.kn-back');
+    await wait('!document.querySelector(".kn-detail") && document.querySelector(".kn-scope")');
+    await goto('/knowledge?goal_id=' + annual.id);
+    await wait('document.querySelector(".kn-scope")?.innerText.includes("Study consistently") && document.querySelector(".kn-list [data-entry-id]")');
+    await goto('/knowledge?goal_id=invalid');
+    await wait('document.querySelector(".kn-scope") && !document.querySelector(".kn-list")');
     await goto('/conversation'); await wait('document.querySelectorAll(".chat-turn").length===4');
     await type('textarea', '一条未发送的读书笔记');
     await click('.chat-bar a[aria-label]');
@@ -227,6 +246,27 @@ async function main() {
       await wait('document.getElementById(' + q(id) + ')?.innerText.includes("原计划 12:00–12:45 (45分钟) · 实际 12:00–12:35 (35分钟)")');
     }
     console.log('PASS tracker and daybook display original 45-minute plan and 35 actual minutes on mobile');
+    await goto('/reviews?kind=week&date=2025-12-01');
+    await wait('document.querySelector("a[href*=period_basis]")');
+    await click('a[href*="period_basis=source"]');
+    await wait('document.querySelector(".kn-scope")?.innerText.includes("2025-12-01") && document.querySelector(' + q('[data-entry-id="' + insight.id + '"]') + ')');
+    assert.equal(await ev('document.querySelectorAll(".kn-list [data-entry-id]").length'), 1);
+    await goto('/reviews?kind=week&date=2025-12-01');
+    await wait('document.querySelector("a[href*=compose]")');
+    await click('a[href*="compose=review"]');
+    await wait('document.querySelector("textarea")?.value.includes("2025-12-01") && document.querySelector(".chat-turn")');
+    await click('.chat-send');
+    await wait('document.querySelector(".chat-turn:last-of-type .chat-reply p")?.innerText.includes("80 分钟")');
+    assert.equal((await request('journal/archives')).length, 0);
+    await send('反思：读完后做一次复述。');
+    await send('确认归档');
+    const versions = await request('journal/archives?kind=week');
+    assert.equal(versions.length, 1);
+    await click('.chat-turn:last-of-type a[href*="saved="]');
+    await wait('document.body.innerText.includes("读完后做一次复述。")');
+    await screenshot('archived-review-mobile');
+    console.log('PASS review chat previews 80 actual minutes, then archives the user-confirmed reflection');
+
     await goto('/conversation');
     await wait('document.querySelector(".chat-thread")?.innerText.includes("建立主题 阅读复盘")');
     const privateDraft = '只在第一个测试帐号中起草';

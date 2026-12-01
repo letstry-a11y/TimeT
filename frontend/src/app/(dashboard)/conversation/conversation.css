@@ -8,6 +8,10 @@
   height: 100vh; height: 100dvh; overflow: hidden;
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
 }
+/* Use the iOS reading size as the rem basis for the conversation. */
+@supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
+  html:has(.chat-shell) { font: -apple-system-body; }
+}
 .chat-shell button, .chat-shell a { touch-action: manipulation; }
 .chat-shell button:focus-visible, .chat-shell a:focus-visible, .chat-shell textarea:focus-visible {
   outline: 2px solid var(--green); outline-offset: 3px;
@@ -29,17 +33,18 @@
 .chat-older { display: block; margin: auto; }
 .chat-turn { margin: 0 0 24px; }
 .chat-date { font-size: 12px; color: var(--chat-muted); margin: 9px 0 22px; width: 100%; justify-content: center; }
-.chat-user, .chat-reply p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.7; }
+.chat-user, .chat-reply p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1rem; line-height: 1.7; }
 .chat-user { margin-left: auto; width: fit-content; max-width: 86%; padding: 10px 16px; background: var(--mint); border-radius: 16px 16px 3px 16px; }
 .chat-reply { margin-top: 14px; max-width: 95%; }
 .chat-reply p { margin: 3px 0 0; }
-.chat-label { color: var(--chat-green); font-size: 12px; font-weight: 650; }
+.chat-label { max-width: 100%; flex-wrap: wrap; color: var(--chat-green); font-size: 12px; font-weight: 650; }
+.chat-label button { font-weight: 400; }
 .chat-reply a, .chat-thread p button { color: var(--chat-green); text-decoration: underline; text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 40px; margin-right: 14px; font-size: 14px; }
 .chat-foot { flex: none; padding: 8px max(14px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
 .chat-form { max-width: 736px; }
 .chat-input { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); box-shadow: 0 3px 14px #293f2f0c; border-radius: 20px; background: var(--paper); padding: 7px; }
 .chat-input:focus-within { border-color: var(--green); outline: 1px solid var(--green); }
-.chat-input textarea.bg-transparent { resize: none; border: 0; background: transparent; min-width: 0; flex: 1; color: var(--chat-ink); font-size: 16px; line-height: 1.5; padding: 3px 0; }
+.chat-input textarea.bg-transparent { resize: none; border: 0; background: transparent; min-width: 0; flex: 1; color: var(--chat-ink); font-size: max(16px, 1rem); line-height: 1.5; padding: 3px 0; }
 .chat-input textarea:focus-visible { outline: none; }
 .chat-input textarea::placeholder { color: var(--muted); }
 .chat-mic, .chat-send { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%; }

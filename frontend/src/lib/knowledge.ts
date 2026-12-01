@@ -28,6 +28,10 @@ export interface KnowledgeSource {
   end_time: string | null;
   note: string | null;
   available: boolean;
+  goal_id: string | null;
+  goal_title: string | null;
+  year: number | null;
+  quarter: number | null;
 }
 
 export const nodeApi = '/api/v1/knowledge/nodes';
@@ -60,6 +64,25 @@ export function knowledgeLink(params: URLSearchParams, changes: Record<string, s
   }
   const query = next.toString();
   return '/knowledge' + (query ? '?' + query : '');
+}
+
+export type KnowledgePeriod = { period_basis: "added" | "source"; from_day: string; to_day: string };
+
+function calendarDay(value: string | null): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < "1900-01-01" || value > "2200-12-31") return false;
+  const day = new Date(value + "T00:00:00Z");
+  return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === value;
+}
+
+export function readKnowledgePeriod(params: URLSearchParams): KnowledgePeriod | undefined | null {
+  const basis = params.get("period_basis"), start = params.get("from_day"), end = params.get("to_day");
+  if ([basis, start, end].every(v => v === null)) return undefined;
+  if (!(basis === "added" || basis === "source") || !calendarDay(start) || !calendarDay(end) || start > end) return null;
+  return { period_basis: basis, from_day: start, to_day: end };
+}
+
+export function periodKnowledgeLink(basis: KnowledgePeriod["period_basis"], start: string, end: string) {
+  return "/knowledge?" + new URLSearchParams({ period_basis: basis, from_day: start, to_day: end });
 }
 
 export function pagePath(path: string, page: number, pageSize: number) {

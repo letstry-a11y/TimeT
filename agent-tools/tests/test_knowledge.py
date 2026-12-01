@@ -4,6 +4,7 @@ import sys
 import unittest
 from tempfile import TemporaryDirectory
 from uuid import uuid4
+from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import knowledge
@@ -99,3 +100,19 @@ class KnowledgeCommands(unittest.TestCase):
         receipt = self.invoke('chat','--text','查看书架','--request-id',mid,'--node-id',row['id'])
         self.assertEqual(receipt['client_message_id'], mid)
         self.assertEqual(receipt['context_node_id'], row['id'])
+
+    def test_history_and_period_query_preserve_explicit_cursors_and_filters(self):
+        calls = []
+        def read(path):
+            calls.append(urlsplit(path))
+            return {"items": [], "has_more": False} if path.startswith("conversation/") else []
+        self.client.request = read
+        self.assertEqual(self.invoke("history", "--after", "0"), {"items": [], "has_more": False})
+        self.assertEqual(parse_qs(calls[-1].query), {"after": ["0"], "limit": ["5"]})
+        self.invoke("knowledge", "list", "--period-basis", "source", "--from-day", "2025-12-01",
+                    "--to-day", "2025-12-07", "--source-type", "timelog", "--archived", "all")
+        params = parse_qs(calls[-1].query)
+        self.assertEqual((params["period_basis"], params["from_day"], params["source_type"]), (["source"], ["2025-12-01"], ["timelog"]))
+        with self.assertRaises(ValueError):
+            self.invoke("knowledge", "list", "--period-basis", "added")
+        self.assertEqual(len(calls), 2)

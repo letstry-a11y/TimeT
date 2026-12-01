@@ -17,6 +17,12 @@ import { Goal, GoalCreate, GoalStatus } from "@/types";
 import { getCurrentYear, getCurrentQuarter, getStatusLabel, getStatusColor, formatDuration } from "@/lib/utils";
 import { Plus, Edit2, Trash2, Flag, ChevronRight, ChevronDown, ArrowUp, ArrowDown } from "lucide-react";
 
+function GoalKnowledgeLink({ id, zh }: { id: string; zh: boolean }) {
+  return <Link className="text-link inline-flex items-center py-2 text-sm" href={"/knowledge?goal_id=" + id}>
+    {zh ? "查看关联知识" : "View linked knowledge"}
+  </Link>;
+}
+
 export default function GoalsPage() {
   const { t, locale } = useTranslation();
   const currentYear = getCurrentYear();
@@ -405,6 +411,7 @@ export default function GoalsPage() {
                       </button>
                     </div>
                   </div>
+                  <GoalKnowledgeLink id={qGoal.id} zh={locale === "zh-CN"} />
                   <QuarterDeliverables goalId={qGoal.id} zh={locale === "zh-CN"} />
                 </Card>
               );
@@ -419,7 +426,7 @@ export default function GoalsPage() {
             const isExpanded = expandedGoals.has(yearlyGoal.id);
 
             return (
-              <Card key={yearlyGoal.id} className="p-0 overflow-hidden">
+              <Card key={yearlyGoal.id} id={"goal-" + yearlyGoal.id} className="p-0 overflow-hidden target:ring-2 target:ring-green-700">
                 {/* Yearly Goal Header */}
                 <div className="p-4 bg-gray-50 border-b">
                   <div className="goal-row flex items-center gap-3">
@@ -441,6 +448,7 @@ export default function GoalsPage() {
                           {t('goals.yearlyGoal')}
                         </span>
                         <h3 className="font-semibold">{yearlyGoal.title}</h3>
+                        <GoalKnowledgeLink id={yearlyGoal.id} zh={locale === "zh-CN"} />
                       </div>
                       <div className="goal-effort flex items-center gap-4 mt-2">
                         <ProgressBar
@@ -589,6 +597,7 @@ export default function GoalsPage() {
                               </button>
                             </div>
                           </div>
+                          <GoalKnowledgeLink id={qGoal.id} zh={locale === "zh-CN"} />
                           <QuarterDeliverables goalId={qGoal.id} zh={locale === "zh-CN"} />
                         </div>
                       ))
@@ -614,6 +623,7 @@ export default function GoalsPage() {
                           {getStatusLabel(qGoal.status, locale)}
                         </span>
                       </div>
+                      <GoalKnowledgeLink id={qGoal.id} zh={locale === "zh-CN"} />
                       <QuarterDeliverables goalId={qGoal.id} zh={locale === "zh-CN"} />
                     </div>
                   ))}

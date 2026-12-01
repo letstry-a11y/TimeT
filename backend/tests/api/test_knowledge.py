@@ -14,7 +14,7 @@ from app.core.security import create_access_token
 from app.core.config import settings
 from app.db.session import make_database_engine
 from app.models.goal import Goal, GoalType
-from app.models.journal import DailyActivity
+from app.models.journal import DailyActivity, ReviewSnapshot
 from app.models.knowledge import KnowledgeNode, KnowledgeSource
 from app.models.time_log import TimeLog, TimeLogStatus, TimeLogType
 from app.models.user import User
@@ -586,3 +586,99 @@ async def test_knowledge_by_goal_scopes_and_source_metadata(authenticated_client
     for original in (orphan.id, activity):
         row = next(r for r in candidates if r["source_id"] == str(original))
         assert all(row[k] is None for k in metadata_fields)
+
+
+async def test_period_by_source_finds_late_reflections_using_one_owned_original(authenticated_client, db_session, test_user):
+    client, db, owner = authenticated_client, db_session, test_user.id
+    other = User(id=uuid4(), username="other_week", email="other_week@example.com", hashed_password="unused")
+    design = Goal(id=uuid4(), user_id=owner, year=2024, quarter=2, title="Design")
+    study = Goal(id=uuid4(), user_id=owner, year=2024, quarter=2, title="Study")
+    foreign_goal = Goal(id=uuid4(), user_id=other.id, year=2024, quarter=2, title="Someone else's goal")
+    db.add_all([other, design, study, foreign_goal])
+    await db.flush()
+    lower, upper = datetime(2024, 3, 31, 16), datetime(2024, 4, 7, 16)
+
+    def session(start, goal, uid=None, *, planned=False):
+        return TimeLog(id=uid or uuid4(), user_id=goal.user_id, goal_id=goal.id, start_time=start,
+                       end_time=start + timedelta(minutes=10), log_type=TimeLogType.PLANNED if planned else TimeLogType.MANUAL,
+                       status=TimeLogStatus.COMPLETED if planned else None)
+
+    shared_id = uuid4()  # A typed source identifier is required even if both tables contain this UUID.
+    before, at_open = session(lower - timedelta(seconds=1), design), session(lower, design)
+    last, next_week = session(upper - timedelta(seconds=1), design), session(upper, study, shared_id)
+    skipped, foreign = session(lower, study, planned=True), session(lower, foreign_goal)
+    life = DailyActivity(id=shared_id, user_id=owner, category="daily", note="Walk", start_time=lower,
+                         end_time=lower + timedelta(minutes=5))
+    db.add_all([before, at_open, last, next_week, skipped, foreign, life])
+    await db.flush()
+
+    async def capture(kind, title, source, typ="timelog", who=owner):
+        node_id = uuid4()
+        await knowledge.put_node(db, who, node_id, KnowledgeWrite(kind=kind, title=title, source_type=typ, source_id=source.id))
+        # Deliberately file all reflections the following Wednesday.
+        await db.execute(update(KnowledgeNode).where(KnowledgeNode.id == node_id).values(created_at=upper + timedelta(days=2)))
+        return node_id
+
+    book = await capture("book", "Design lessons", at_open)
+    await knowledge.add_source(db, owner, book, "timelog", last.id)
+    await knowledge.add_source(db, owner, book, "timelog", next_week.id)
+    walk = await capture("insight", "Design during a walk", life, "activity")
+    await knowledge.add_source(db, owner, walk, "timelog", next_week.id)
+    archived = await capture("insight", "Archive me", last)
+    await knowledge.put_node(db, owner, archived, KnowledgeWrite(expected_version=1, archived=True))
+    await capture("topic", "Design branch", last)
+    await capture("insight", "Started before midnight", before)
+    await capture("insight", "Withdrawn plan", skipped)
+    await capture("insight", "Private", foreign, who=other.id)
+    corrupt = await capture("insight", "Mismatched import", before)
+    db.add(KnowledgeSource(node_id=corrupt, source_type="timelog", source_id=foreign.id))
+    skipped.status = TimeLogStatus.NOT_COMPLETED
+    await db.commit()
+
+    dates = {"from_day": "2024-04-01", "to_day": "2024-04-07"}
+    period = {**dates, "period_basis": "source"}
+    assert await listing(client, **dates, period_basis="added", archived="all") == []
+    page = await listing(client, **period)
+    assert {r["id"] for r in page} == {str(book), str(walk)}
+    assert await listing(client, **period, limit=1) + await listing(client, **period, skip=1) == page
+    assert {r["id"] for r in await listing(client, **period, archived="all")} == {str(book), str(walk), str(archived)}
+    assert [r["id"] for r in await listing(client, **period, q="lessons", kind="book", view="summary")] == [str(book)]
+    assert await listing(client, **period, kind="topic") == []
+    assert [r["id"] for r in await listing(client, **period, goal_id=str(design.id))] == [str(book)]
+    assert await listing(client, **period, goal_id=str(study.id)) == []
+    assert await listing(client, **period, source_type="timelog", source_id=str(shared_id)) == []
+    assert [r["id"] for r in await listing(client, **period, source_type="activity", source_id=str(shared_id))] == [str(walk)]
+    assert await listing(client, **period, goal_id=str(design.id), source_type="activity", source_id=str(shared_id)) == []
+    assert await listing(client, **period, goal_id=str(study.id), source_type="timelog", source_id=str(at_open.id)) == []
+    assert [r["id"] for r in await listing(client, **period, source_type="activity")] == [str(walk)]
+    assert [r["id"] for r in await listing(client, **period, source_type="timelog")] == [str(book)]
+    assert await listing(client, **period, source_type="timelog", source_id=str(foreign.id)) == []
+    assert (await client.get(NODES, params={**period, "goal_id": str(foreign_goal.id)})).status_code == 404
+    assert (await client.get(NODES, params=period, headers={"Authorization": ""})).status_code == 401
+    weekly_after = {"period_basis": "source", "from_day": "2024-04-08", "to_day": "2024-04-14"}
+    assert {r["id"] for r in await listing(client, **weekly_after, goal_id=str(study.id))} == {str(book), str(walk)}
+    assert await db.scalar(select(func.count()).select_from(ReviewSnapshot)) == 0
+
+
+async def test_period_arguments_and_five_year_beijing_registration_window(authenticated_client, db_session, test_user):
+    client, db, owner = authenticated_client, db_session, test_user.id
+    lower, upper = datetime(2020, 12, 31, 16), datetime(2025, 12, 31, 16)
+    moment = timedelta(microseconds=1)
+    nodes = []
+    for kind, stamp in [("book", lower - moment), ("book", lower), ("insight", upper - moment),
+                        ("insight", upper), ("topic", lower)]:
+        node = uuid4()
+        await knowledge.put_node(db, owner, node, KnowledgeWrite(kind=kind, title="Period item"))
+        await db.execute(update(KnowledgeNode).where(KnowledgeNode.id == node).values(created_at=stamp))
+        nodes.append(str(node))
+    await db.commit()
+    period = {"period_basis": "added", "from_day": "2021-01-01", "to_day": "2025-12-31"}
+    assert [r["id"] for r in await listing(client, **period)] == nodes[1:3]
+    assert [r["id"] for r in await listing(client, **{**period, "from_day": "2025-12-31"})] == [nodes[2]]
+    assert await listing(client, **{**period, "period_basis": "source"}) == []
+    for partial in ({"period_basis": "added"}, {"from_day": "2021-01-01"}, {"to_day": "2025-12-31"},
+                    {"period_basis": "source", "to_day": "2025-12-31"}, {"from_day": "2021-01-01", "to_day": "2025-12-31"},
+                    {**period, "period_basis": "other"}, {**period, "from_day": "2026-01-01"},
+                    {**period, "from_day": "1899-12-31"}, {**period, "to_day": "2201-01-01"},
+                    {**period, "period_basis": "source", "source_id": str(uuid4())}):
+        assert (await client.get(NODES, params=partial)).status_code == 422

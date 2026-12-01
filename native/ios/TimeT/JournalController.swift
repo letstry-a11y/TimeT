@@ -2,7 +2,7 @@ import SafariServices
 import UIKit
 import WebKit
 
-final class JournalController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class JournalController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, SFSafariViewControllerDelegate {
     private let site: Site
     private var destination: URL
     private let web: WKWebView
@@ -18,6 +18,8 @@ final class JournalController: UIViewController, WKNavigationDelegate, WKUIDeleg
     init(site: Site, initial: URL) {
         self.site = site
         let configuration = WKWebViewConfiguration()
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = .video
         #if DEBUG && targetEnvironment(simulator)
         if site.origin.host == "127.0.0.1" {
             let args = ProcessInfo.processInfo.arguments
@@ -143,8 +145,15 @@ final class JournalController: UIViewController, WKNavigationDelegate, WKUIDeleg
         // External pages get a separate browser, only following an explicit link.
         if action.navigationType == .linkActivated, action.sourceFrame.isMainFrame, owns(action.sourceFrame.securityOrigin),
            url.scheme?.lowercased() == "https", url.host != nil, url.user == nil, url.password == nil {
-            present(SFSafariViewController(url: url), animated: true)
+            let browser = SFSafariViewController(url: url)
+            browser.delegate = self
+            browser.dismissButtonStyle = .done
+            present(browser, animated: true)
         }
+    }
+
+    func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+        controller.dismiss(animated: true)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,

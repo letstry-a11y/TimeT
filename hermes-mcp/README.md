@@ -28,9 +28,11 @@
 | `write_knowledge` | 创建主题、书籍或心得，或按版本修改条目及归档状态 |
 | `link_knowledge_source` | 把一笔已完成的时间或生活记录关联到条目，同一来源可支持多条心得 |
 | `unlink_knowledge_source` | 按当前版本解除误关联，保留原始时间记录和知识正文 |
-| `send_conversation_message` | 从站外进入网页同一会话，读取保存、答复或待澄清的回执 |
+| `read_conversation_history` / `send_conversation_message` | 读取最近会话或发送新指令；跟进一条答复时把对应回执 ID 作为 `reply_to_id` 传入 |
 
 回顾某个技术目标时，给 `search_knowledge` 传入 `goal_id`。季度目标返回由该目标已完成时间记录直接引用的条目，同一本书有多次阅读也只列一次。年度目标覆盖该年明确挂在它下面的季度目标。历史归档目标仍可查阅。原始记录详情中的 `goal_id`、`goal_title`、`year` 和 `quarter` 表明这笔时间对应的目标；生活记录的这些字段为空。
+
+复盘时，给 `search_knowledge` 同时传入 `period_basis`、`from_day`、`to_day`。日期均为北京时间，包含首日和末日，可覆盖完整五年。用 `added` 查期间新登记的书和心得，用 `source` 查哪些书和心得引用了期间开始的已完成记录，包括后来补写的心得。后者可同时按来源类型、具体来源或季度目标筛选，全部条件以同一笔原始记录为准。传入 `archived="all"` 可同时找回已归档条目。这里查询的是目前的知识关联，已保存的复盘版本保留当时的内容。
 
 创建条目时生成一个 UUID，传入 `expected_version=0` 和含 `kind`、`title` 的 `fields`。更新已有条目时，传入读取到的版本和本次修改的字段。发生网络超时后，使用原 ID 和相同参数重试；收到 409 时重新读取版本。会话消息也使用固定的 `client_message_id`。书籍状态由用户确认，可选 `to_read`、`reading`、`finished`。
 

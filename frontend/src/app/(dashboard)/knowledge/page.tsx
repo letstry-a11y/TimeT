@@ -4,11 +4,12 @@ import { createContext, FormEvent, ReactNode, Suspense, useContext, useEffect, u
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Archive, ArrowLeft, ArrowRight, BookOpen, BookOpenCheck, ChevronDown, ChevronRight, Download, FileText, GitBranch, Inbox, Layers, Link2, MessageCircle, Search, X } from "lucide-react";
+import { ReadAloud } from "@/components/journal/ReadAloud";
 import { useTranslation } from "@/i18n";
 import api from "@/lib/api";
 import { useTimeTrackerChanges } from "@/lib/useTimeTrackerChanges";
 import { dayLabel, shiftDay, today, useApiRead } from "@/lib/journal";
-import { bookLabel, isKnowledgeId, KnowledgeKind, knowledgeLink, KnowledgeNode, KnowledgeSource, KnowledgeSummary, KnowledgeView, kindLabel, nodeApi, nodeListApi, pagePath, readView, sourceLink } from "@/lib/knowledge";
+import { bookLabel, isKnowledgeId, KnowledgeKind, knowledgeLink, KnowledgeNode, KnowledgeSource, KnowledgeSummary, KnowledgeView, kindLabel, nodeApi, nodeListApi, pagePath, readKnowledgePeriod, readView, sourceLink } from "@/lib/knowledge";
 import "./knowledge.css";
 
 const BrowserContext = createContext({ zh: true, revision: 0, params: new URLSearchParams(), selected: "" });
@@ -73,6 +74,7 @@ function NodeRow({ node, tree, ancestors, initialOpen }: {
         : tree && <span className="kn-join" aria-hidden="true" />}
       <Link className="kn-entry-link" data-entry-id={node.id} href={knowledgeLink(params, { node: node.id })} scroll={false} aria-current={selected === node.id ? "page" : undefined}>
         <IconMark kind={node.kind} /><span className="kn-entry-main"><strong>{node.title}</strong>{meta && <small>{meta}</small>}</span>
+        {node.archived && <span className="kn-archived">{zh ? "已归档" : "Archived"}</span>}
         {node.kind === "book" && <span className={"kn-status kn-status-" + node.book_status}>{bookLabel(node.book_status, zh)}</span>}
         {!tree && <ChevronRight className="kn-more" size={15} aria-hidden="true" />}
       </Link>
@@ -105,6 +107,9 @@ function Sources({ items, node }: { items: KnowledgeSource[]; node?: KnowledgeNo
         {item.start_time && <b>{sourceInterval(item.start_time, item.end_time, zh)}</b>}
         {item.note && <span>{item.note}</span>}</span><ArrowRight size={15} aria-hidden="true" />
     </Link> : <span className="kn-source-gone">{label} · {zh ? "原记录已不可用" : "Original entry unavailable"}</span>}
+      {item.available && isKnowledgeId(item.goal_id) && item.goal_title && <Link className="kn-source-edit" href={"/knowledge?goal_id=" + item.goal_id}>
+        {zh ? "来源目标" : "Source goal"} · {item.goal_title}
+      </Link>}
       <Link className="kn-source-edit" href={"/conversation?" + context}><MessageCircle size={13} aria-hidden="true" />
         {node ? (zh ? "在对话中调整关联" : "Edit link in chat") : (zh ? "从这条记录提炼心得" : "Capture an insight from this entry")}
       </Link></li>;
@@ -218,6 +223,7 @@ function Detail({ id, back }: { id: string; back: string }) {
       {node.kind === "book" && node.author && <p className="kn-author">{node.author}</p>}
       {node.parent_id && <ParentLink id={node.parent_id} />}
       {node.body && <p className="kn-body">{node.body}</p>}
+      {node.kind === "insight" && <ReadAloud text={[node.title, node.body].filter(Boolean).join("\n")} kind="insight" zh={zh} />}
       {node.kind !== "insight" && <section className="kn-section"><h3>{node.kind === "book" ? <BookOpenCheck size={17} /> : <GitBranch size={17} />}{node.kind === "book" ? (zh ? "读书心得" : "Reading notes") : (zh ? "主题下的条目" : "Entries in this topic")}</h3>
         <Pages<KnowledgeSummary> key={node.id} path={nodeListApi + "&parent_id=" + node.id + (node.archived ? "&archived=all" : "")} label={node.title}
           empty={<p className="kn-subtle">{node.kind === "book" ? (zh ? "这本书还没有心得。" : "No reading notes yet.") : (zh ? "这个主题下还没有条目。" : "No entries in this topic yet.")}</p>}>
@@ -273,10 +279,18 @@ function KnowledgeBrowser() {
   const status = requestedStatus === "to_read" || requestedStatus === "reading" || requestedStatus === "finished" ? requestedStatus : "";
   const q = (params.get("q") || "").trim().slice(0, SEARCH_LIMIT);
   const selected = params.get("node") || "";
+  const kind = params.get("kind");
+  const kindFilter = kind === "insight" || kind === "book";
+  const invalidKind = kind !== null && (!kindFilter || (kind === "insight" && view === "books"));
+  const goalId = params.get("goal_id");
+  const goalScoped = isKnowledgeId(goalId);
   const sourceType = params.get("source_type");
   const sourceId = params.get("source_id");
   const hasSource = (sourceType === "timelog" || sourceType === "activity") && isKnowledgeId(sourceId);
   const invalidSource = (params.has("source_type") || params.has("source_id")) && !hasSource;
+  const period = readKnowledgePeriod(params);
+  const invalidGoal = params.has("goal_id") && !goalScoped;
+  const invalidScope = invalidSource || invalidGoal || invalidKind || period === null;
   const listRef = useRef<HTMLElement>(null);
   const previous = useRef("");
   useEffect(() => {
@@ -294,9 +308,16 @@ function KnowledgeBrowser() {
   const [input, setInput] = useState(q);
   const [revision, setRevision] = useState(0);
   useEffect(() => { setInput(q); }, [q]);
-  useTimeTrackerChanges(selected ? ["knowledge", "time"] : ["knowledge"], () => setRevision(v => v + 1));
+  useTimeTrackerChanges(goalScoped ? ["knowledge", "time", "goals"] : selected || period?.period_basis === "source" ? ["knowledge", "time"] : ["knowledge"], () => setRevision(v => v + 1));
+  const goal = useApiRead<{ title: string; year: number; quarter: number | null; is_archived: boolean }>(goalScoped ? "/api/v1/goals/" + goalId : null, revision);
   const apiParams = new URLSearchParams();
   if (q) apiParams.set("q", q);
+  if (kindFilter) apiParams.set("kind", kind);
+  if (period) {
+    for (const [key, value] of Object.entries(period)) apiParams.set(key, value);
+    apiParams.set("archived", "all");
+  }
+  if (goalScoped) apiParams.set("goal_id", goalId);
   if (hasSource) { apiParams.set("source_type", sourceType); apiParams.set("source_id", sourceId); }
   if (view === "archive") apiParams.set("archived", "archived");
   if (!hasSource) {
@@ -305,13 +326,18 @@ function KnowledgeBrowser() {
       if (status) apiParams.set("book_status", status);
     }
     if (view === "inbox") apiParams.set("inbox", "true");
-    if (view === "tree" && !q) { apiParams.set("kind", "topic"); apiParams.set("roots_only", "true"); }
+    if (view === "tree" && !q && !goalScoped && !period && !kindFilter) { apiParams.set("kind", "topic"); apiParams.set("roots_only", "true"); }
   }
   const filters = apiParams.toString();
   const path = nodeListApi + (filters ? "&" + filters : "");
-  const tree = view === "tree" && !q && !hasSource;
+  const tree = view === "tree" && !q && !hasSource && !goalScoped && !period && !kindFilter;
   const conversation = "/conversation?intent=knowledge" + (hasSource ? "&source_type=" + sourceType + "&source_id=" + sourceId : "");
   const back = knowledgeLink(params, { node: null });
+  const scopeLabel = invalidScope ? (zh ? "筛选链接无效" : "Invalid filter link")
+    : hasSource ? (zh ? "来自这条记录的知识" : "Knowledge from this entry")
+    : view === "tree" ? (zh ? "全部知识" : "All knowledge") : titles[view][zh ? 0 : 1];
+  const goalEmpty = q ? (zh ? "这个目标下没有匹配的条目。" : "No entries for this goal match your search.")
+    : (zh ? "这个目标的已完成记录中，还没有符合筛选条件的书或心得。" : "No matching books or insights are linked to completed entries for this goal.");
   function search(event: FormEvent) {
     event.preventDefault();
     router.push(knowledgeLink(params, { node: null, q: input.trim().slice(0, SEARCH_LIMIT) }), { scroll: false });
@@ -327,16 +353,23 @@ function KnowledgeBrowser() {
       </form>
       <nav className="kn-nav" aria-label={zh ? "知识视图" : "Knowledge views"}>{(Object.keys(titles) as KnowledgeView[]).map(v => {
         const Icon = viewIcons[v];
-        return <Link key={v} aria-current={!hasSource && !invalidSource && view === v ? "page" : undefined} href={knowledgeLink(params, { view: v === "tree" ? null : v, node: null, q: null, book_status: null, source_type: null, source_id: null })} scroll={false}><Icon size={16} aria-hidden="true" /><span>{titles[v][zh ? 0 : 1]}</span></Link>;
+        return <Link key={v} aria-current={!hasSource && !invalidScope && view === v ? "page" : undefined} href={knowledgeLink(params, { view: v === "tree" ? null : v, node: null, q: null, book_status: null, kind: null, source_type: null, source_id: null })} scroll={false}><Icon size={16} aria-hidden="true" /><span>{titles[v][zh ? 0 : 1]}</span></Link>;
       })}</nav>
-      {view === "books" && !hasSource && !invalidSource && <label className="kn-book-filter">
+      {view === "books" && !hasSource && !invalidScope && <label className="kn-book-filter">
         {zh ? "阅读状态" : "Reading status"}<select value={status} onChange={e => router.push(knowledgeLink(params, { book_status: e.target.value || null, node: null }), { scroll: false })}>
           <option value="">{zh ? "全部" : "All"}</option>{(["to_read", "reading", "finished"] as const).map(s => <option key={s} value={s}>{bookLabel(s, zh)}</option>)}
         </select></label>}
-      {(hasSource || invalidSource || q) && <div className="kn-scope"><span>{hasSource ? (zh ? "来自这条记录的知识" : "Knowledge from this entry") : invalidSource ? (zh ? "来源链接无效" : "Invalid source link") : view === "tree" && q ? (zh ? "全部知识" : "All knowledge") : titles[view][zh ? 0 : 1]}{q && " · “" + q + "”"}</span><Link href={knowledgeLink(params, { source_type: null, source_id: null, q: null, node: null })} scroll={false}><X size={12} />{zh ? "清除" : "Clear"}</Link></div>}
-      {view === "inbox" && !q && !hasSource && !invalidSource && <SourceCandidates />}
-      {tree && !invalidSource ? <TopicTree path={path} conversation={conversation} /> : !invalidSource && <Pages<KnowledgeSummary> key={path} path={path} label={zh ? "知识列表分页" : "Knowledge list pages"}
-        empty={view === "books" && status && !q && !hasSource ? <Notice>{zh ? "此阅读状态下还没有书。" : "No books with this reading status."}</Notice> : <EmptyShelf view={view} search={!!q} source={hasSource} conversation={conversation} />}>
+      {kindFilter && <div className="kn-scope"><span>{kind === "insight" ? (zh ? "只看心得" : "Insights only") : (zh ? "只看书籍" : "Books only")}</span>
+        <Link href={knowledgeLink(params, { kind: null, node: null })} scroll={false}><X size={12}/>{zh ? "显示全部种类" : "Show all kinds"}</Link></div>}
+      {period && <div className="kn-scope"><span>{period.period_basis === "added" ? (zh ? "知识登记日期" : "Date added") : (zh ? "来源记录日期" : "Date of original record")} · {period.from_day} – {period.to_day}</span>
+        <Link href={knowledgeLink(params, { period_basis: null, from_day: null, to_day: null, node: null })} scroll={false}><X size={12}/>{zh ? "清除日期" : "Clear dates"}</Link></div>}
+      {goalScoped && <div className="kn-scope"><span>{zh ? "关联目标" : "Linked goal"} · {goal.data?.title ?? (goal.error ? (zh ? "目标暂不可用" : "Goal unavailable") : (zh ? "读取中…" : "Loading…"))}
+        {goal.data && !goal.data.is_archived && <> · <Link href={"/goals?year=" + goal.data.year + (goal.data.quarter ? "&quarter=" + goal.data.quarter : "") + "#goal-" + goalId}>{zh ? "查看目标" : "View goal"}</Link></>}</span>
+        <Link href={knowledgeLink(params, { goal_id: null, node: null })} scroll={false}><X size={12}/>{zh ? "清除目标" : "Clear goal"}</Link></div>}
+      {(hasSource || invalidScope || q) && <div className="kn-scope"><span>{scopeLabel}{q && " · “" + q + "”"}</span><Link href={knowledgeLink(params, { source_type: null, source_id: null, goal_id: invalidGoal ? null : goalId, kind: invalidKind ? null : kind, ...(period === null ? { period_basis: null, from_day: null, to_day: null } : {}), q: null, node: null })} scroll={false}><X size={12} />{zh ? "清除" : "Clear"}</Link></div>}
+      {view === "inbox" && !q && !hasSource && !goalScoped && !period && !kindFilter && !invalidScope && <SourceCandidates />}
+      {tree && !invalidScope ? <TopicTree path={path} conversation={conversation} /> : !invalidScope && <Pages<KnowledgeSummary> key={path} path={path} label={zh ? "知识列表分页" : "Knowledge list pages"}
+        empty={goalScoped ? <Notice>{goalEmpty}</Notice> : period || kindFilter ? <Notice>{zh ? "没有符合筛选条件的条目。" : "No entries match these filters."}</Notice> : view === "books" && status && !q && !hasSource ? <Notice>{zh ? "此阅读状态下还没有书。" : "No books with this reading status."}</Notice> : <EmptyShelf view={view} search={!!q} source={hasSource} conversation={conversation} />}>
         {items => <NodeList nodes={items} />}
       </Pages>}
     </section>

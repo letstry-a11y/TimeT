@@ -133,6 +133,16 @@ def classify(activity):
     return (activity, None) if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 &()'./_-]{0,240}", activity) else (None, None)
 
 
+def matching_goals(goals, title, category=None):
+    """Prefer an exact title; a category may match several goals and needs clarification."""
+    matches = [g for g in goals if g.title.casefold() == title.casefold()]
+    if not matches and category:
+        matches = [g for g in goals if re.search(GOAL_WORDS[category], g.title, re.I)]
+        if category == "english":
+            matches = [g for g in matches if not re.search(GOAL_WORDS["reading"], g.title, re.I)]
+    return matches
+
+
 async def reading_receipt(db, uid, row, reply, title, planned):
     if not title or planned:
         return reply
@@ -180,14 +190,7 @@ async def record(db, user_id, match, default_day=None, default_action=None):
         Goal.quarter == (day.month - 1) // 3 + 1, Goal.is_archived.is_(False),
         Goal.status.notin_(unavailable),
     ).order_by(Goal.title, Goal.id))).all()
-    if goal_title:
-        matches = [g for g in goals if g.title.casefold() == goal_title.casefold()]
-    else:
-        matches = [g for g in goals if g.title.casefold() == activity.casefold()]
-        if not matches and category:
-            matches = [g for g in goals if re.search(GOAL_WORDS[category], g.title, re.I)]
-            if category == "english":
-                matches = [g for g in matches if not re.search(GOAL_WORDS["reading"], g.title, re.I)]
+    matches = matching_goals(goals, goal_title or activity, None if goal_title else category)
     if len(matches) != 1:
         candidates = matches or goals
         titles = "、".join(f"「{g.title}」" for g in candidates[:8])

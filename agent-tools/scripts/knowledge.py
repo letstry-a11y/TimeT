@@ -32,7 +32,11 @@ def add_commands(sub):
     listing = actions.add_parser('list')
     listing.add_argument('--kind', choices=KINDS)
     listing.add_argument('--q')
+    listing.add_argument('--goal-id', type=identifier, help='Knowledge sourced from completed time entries for this quarterly or annual goal')
     listing.add_argument('--book-status', choices=STATUS)
+    listing.add_argument('--period-basis', choices=('added', 'source'), help='Use the knowledge registration date or the original record date')
+    listing.add_argument('--from-day', help='Inclusive Beijing calendar date, YYYY-MM-DD')
+    listing.add_argument('--to-day', help='Inclusive Beijing calendar date, YYYY-MM-DD')
     listing.add_argument('--archived', choices=('active', 'archived', 'all'), default='active')
     group = listing.add_mutually_exclusive_group()
     group.add_argument('--parent-id', type=identifier)
@@ -81,6 +85,11 @@ def add_commands(sub):
     chat.add_argument('--reply-to', type=int, help='Receipt ID for an explicit follow-up')
     chat.add_argument('--node-id', type=identifier)
     source_args(chat)
+    history = sub.add_parser('history', help='Read recent chat receipts before answering an earlier turn')
+    history.add_argument('--limit', type=int, default=5)
+    cursor = history.add_mutually_exclusive_group()
+    cursor.add_argument('--before', type=int)
+    cursor.add_argument('--after', type=int)
 
 
 def linked(row, compact=False):
@@ -93,8 +102,14 @@ def run(client, args):
     fields = vars(args)
     source = fields.get('source_type')
     source_id = fields.get('source_id')
-    if bool(source) != bool(source_id):
+    type_filter = fields.get('action') == 'list' and fields.get('period_basis') == 'source' and source and not source_id
+    if not type_filter and bool(source) != bool(source_id):
         raise ValueError('Provide both --source-type and --source-id')
+    if args.command == 'history':
+        if not 1 <= args.limit <= 100 or (args.before is not None and args.before < 1) or (args.after is not None and args.after < 0):
+            raise ValueError('Use 1–100 results and a valid receipt cursor')
+        params = {k: fields[k] for k in ('limit', 'before', 'after') if fields[k] is not None}
+        return client.request('conversation/messages?' + urlencode(params))
     if args.command == 'chat':
         body = {'client_message_id': args.request_id, 'text': args.text, 'reply_to_id': args.reply_to}
         if args.node_id:
@@ -128,10 +143,14 @@ def run(client, args):
         params['unlinked'] = str(not args.include_linked).lower()
         rows = client.request('knowledge/sources?' + urlencode(params))
         return {'items': rows, 'next_skip': args.skip + len(rows) if len(rows) == args.limit else None}
+    if action == 'list':
+        period = [fields.get(k) for k in ('period_basis', 'from_day', 'to_day')]
+        if any(period) and not all(period):
+            raise ValueError('Provide --period-basis, --from-day and --to-day together')
     if action in ('list', 'sources'):
         if not 1 <= args.limit <= 100 or args.skip < 0:
             raise ValueError('Use 1–100 results and a non-negative offset')
-        params = {k: fields[k] for k in ('kind', 'q', 'book_status', 'parent_id', 'archived', 'source_type', 'source_id', 'limit', 'skip') if fields.get(k) is not None}
+        params = {k: fields[k] for k in ('kind', 'q', 'book_status', 'parent_id', 'archived', 'source_type', 'source_id', 'goal_id', 'period_basis', 'from_day', 'to_day', 'limit', 'skip') if fields.get(k) is not None}
         for key in ('roots_only', 'inbox'):
             if fields.get(key):
                 params[key] = 'true'

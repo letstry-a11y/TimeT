@@ -5,14 +5,14 @@ from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import String, and_, cast, func, literal, or_, select, union_all
+from sqlalchemy import String, and_, cast, false, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.goal import Goal, GoalType
 from app.models.journal import DailyActivity
 from app.models.knowledge import KnowledgeNode, KnowledgeSource
 from app.models.time_log import TimeLog
-from app.schemas.knowledge import ArchiveFilter, BookStatus, Kind, KnowledgeSummary, KnowledgeView, KnowledgeWrite, SourceType, SourceView
+from app.schemas.knowledge import ArchiveFilter, BookStatus, Kind, KnowledgeSummary, KnowledgeView, KnowledgeWrite, PeriodBasis, SourceType, SourceView
 from app.services.journal import local_day, lock_journal_user, midnight_utc
 
 
@@ -29,7 +29,7 @@ async def get_node(db: AsyncSession, user_id: UUID, node_id: UUID) -> KnowledgeV
     return KnowledgeView.model_validate(await _node(db, user_id, node_id))
 
 
-async def _goal_knowledge_ids(db, owner, goal_id):
+async def _quarterly_goal_ids(db, owner, goal_id):
     goal_kind = func.lower(func.trim(cast(Goal.goal_type, String)))
     target = (await db.execute(select(Goal.year, goal_kind.label("kind"))
                                .where(Goal.user_id == owner, Goal.id == goal_id))).first()
@@ -40,12 +40,28 @@ async def _goal_knowledge_ids(db, owner, goal_id):
         goals = goals.where(Goal.parent_id == goal_id, Goal.year == target.year)
     else:
         goals = goals.where(Goal.id == goal_id)
-    # A semi-join prevents the same book or insight from appearing twice when
-    # several of its sessions were logged against a qualifying quarterly goal.
-    records = select(TimeLog.id).where(TimeLog.goal_id.in_(goals), *confirmed_source_conditions(TimeLog, owner, datetime.utcnow()))
-    return select(KnowledgeSource.node_id).where(
-        KnowledgeSource.source_type == "timelog", KnowledgeSource.source_id.in_(records),
-    )
+    return goals
+
+
+def _citing_node_ids(owner, *, goals, window, source_type, source_id):
+    # Apply every source constraint to the same original, then match the
+    # (type, id) pair. A second citation elsewhere on the node cannot satisfy
+    # a different part of the filter, even if both source tables reuse a UUID.
+    predicates = []
+    now = datetime.utcnow()
+    for typ, model in (("timelog", TimeLog), ("activity", DailyActivity)):
+        if (source_type is not None and source_type != typ) or (typ == "activity" and goals is not None):
+            continue
+        records = select(model.id)
+        if window is not None:
+            records = records.where(model.start_time >= window[0], model.start_time < window[1])
+        if source_id is not None:
+            records = records.where(model.id == source_id)
+        if goals is not None:
+            records = records.where(TimeLog.goal_id.in_(goals))
+        records = records.where(*confirmed_source_conditions(model, owner, now))
+        predicates.append(and_(KnowledgeSource.source_type == typ, KnowledgeSource.source_id.in_(records)))
+    return select(KnowledgeSource.node_id).where(or_(false(), *predicates))
 
 
 async def list_nodes(db: AsyncSession, user_id: UUID, *, kind: Kind | None = None,
@@ -53,12 +69,32 @@ async def list_nodes(db: AsyncSession, user_id: UUID, *, kind: Kind | None = Non
                      q: str | None = None, parent_id: UUID | None = None, roots_only: bool = False,
                      inbox: bool = False, archived: ArchiveFilter = "active", source_type: SourceType | None = None,
                      source_id: UUID | None = None, skip: int = 0, limit: int = 100,
-                     summary: bool = False, goal_id: UUID | None = None) -> list[KnowledgeView | KnowledgeSummary]:
-    if (source_type is None) != (source_id is None):
+                     summary: bool = False, goal_id: UUID | None = None, period_basis: PeriodBasis | None = None,
+                     from_day: date | None = None, to_day: date | None = None) -> list[KnowledgeView | KnowledgeSummary]:
+    if (source_id is not None and source_type is None) or (source_type and source_id is None and period_basis != "source"):
         raise HTTPException(422, "Supply source_type and source_id together")
     stmt = select(KnowledgeNode).where(KnowledgeNode.user_id == user_id)
-    if goal_id is not None:
-        stmt = stmt.where(KnowledgeNode.id.in_(await _goal_knowledge_ids(db, user_id, goal_id)))
+    window = None
+    if any(value is not None for value in (period_basis, from_day, to_day)):
+        if period_basis is None or from_day is None or to_day is None:
+            raise HTTPException(422, "Supply period_basis, from_day and to_day together")
+        if from_day > to_day:
+            raise HTTPException(422, "from_day must be on or before to_day")
+        window = midnight_utc(from_day), midnight_utc(to_day + timedelta(days=1))
+        stmt = stmt.where(KnowledgeNode.kind.in_(("book", "insight")))
+        if period_basis == "added":
+            stmt = stmt.where(KnowledgeNode.created_at >= window[0], KnowledgeNode.created_at < window[1])
+    if goal_id is not None or period_basis == "source":
+        goals = await _quarterly_goal_ids(db, user_id, goal_id) if goal_id is not None else None
+        matches = _citing_node_ids(user_id, goals=goals, window=window if period_basis == "source" else None,
+                                   source_type=source_type, source_id=source_id)
+        stmt = stmt.where(KnowledgeNode.id.in_(matches))
+    elif source_id is not None:
+        # The plain backlink query also finds citations whose originals were later withdrawn.
+        stmt = stmt.where(select(KnowledgeSource.node_id).where(
+            KnowledgeSource.node_id == KnowledgeNode.id, KnowledgeSource.source_type == source_type,
+            KnowledgeSource.source_id == source_id,
+        ).exists())
     if archived != "all":
         stmt = stmt.where(KnowledgeNode.archived.is_(archived == "archived"))
     if kind:
@@ -75,11 +111,6 @@ async def list_nodes(db: AsyncSession, user_id: UUID, *, kind: Kind | None = Non
         stmt = stmt.where(KnowledgeNode.parent_id.is_(None))
     if inbox:
         stmt = stmt.where(KnowledgeNode.kind.in_(("book", "insight")))
-    if source_id:
-        stmt = stmt.where(select(KnowledgeSource.node_id).where(
-            KnowledgeSource.node_id == KnowledgeNode.id, KnowledgeSource.source_type == source_type,
-            KnowledgeSource.source_id == source_id,
-        ).exists())
     stmt = stmt.order_by(KnowledgeNode.created_at, KnowledgeNode.id).offset(skip).limit(limit)
     if summary:
         columns = [getattr(KnowledgeNode, field) for field in KnowledgeSummary.model_fields]

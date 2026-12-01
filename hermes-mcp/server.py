@@ -218,18 +218,23 @@ def search_knowledge(q: str = "", kind: Literal["topic", "book", "insight"] | No
                      parent_id: UUID | None = None, book_status: Literal["to_read", "reading", "finished"] | None = None,
                      inbox: bool = False, roots_only: bool = False, archived: Literal["active", "archived", "all"] = "active",
                      source_type: Literal["timelog", "activity"] | None = None, source_id: UUID | None = None,
-                     skip: int = 0, limit: int = 20, goal_id: UUID | None = None) -> dict:
+                     skip: int = 0, limit: int = 20, goal_id: UUID | None = None,
+                     period_basis: Literal["added", "source"] | None = None,
+                     from_day: date | None = None, to_day: date | None = None) -> dict:
     """Search personal books, topics, and insights. Returns short headers and next_skip (null at the end).
 
     Use parent_id for direct children; inbox for unfiled books and insights. To find knowledge citing an
     activity, supply both source_type and source_id. Use goal_id to find knowledge citing completed time spent
     on that quarterly goal or on the same-year quarterly children of a yearly goal. Archived goals are valid.
+    Pass period_basis with both inclusive Beijing dates for books and insights. "added" uses registration day;
+    "source" uses a confirmed original's start day, including reflections written later. With "source", you may
+    restrict to a source_type alone. All source criteria must match the same original.
     """
-    if (source_type is None) != (source_id is None):
+    if (source_id is not None and source_type is None) or (source_type and source_id is None and period_basis != "source"):
         raise ValueError("Supply both source_type and source_id")
     params = {"q": q, "kind": kind, "parent_id": parent_id, "book_status": book_status, "inbox": inbox, "roots_only": roots_only,
               "archived": archived, "source_type": source_type, "source_id": source_id, "goal_id": goal_id,
-              "view": "summary", **_page(skip, limit)}
+              "period_basis": period_basis, "from_day": from_day, "to_day": to_day, "view": "summary", **_page(skip, limit)}
     with _client() as c:
         rows = _knowledge_result(c.get("/knowledge/nodes", params={k: v for k, v in params.items() if v is not None}))
     return {"items": [_node_header(n) for n in rows[:limit]], "next_skip": skip + limit if len(rows) > limit else None}
@@ -313,26 +318,46 @@ def unlink_knowledge_source(node_id: UUID, source_type: Literal["timelog", "acti
     return _node_header(node)
 
 
+def _chat_receipt(receipt):
+    receipt["created_at"] = _utc_iso_to_beijing(receipt["created_at"])
+    for link in receipt["reply"]["links"]:
+        if link["href"].startswith("/") and not link["href"].startswith("//"):
+            link["web_url"] = PUBLIC_SITE + link["href"]
+    return receipt
+
+
+@mcp.tool()
+def read_conversation_history(limit: int = 5, before: int | None = None, after: int | None = None) -> dict:
+    """Read this account's recent chat receipts in chronological order. Use the selected receipt id for a follow-up.
+
+    With before, fetch older turns. With after, fetch newer turns. A fresh standalone instruction needs no lookup.
+    """
+    if not 1 <= limit <= 100 or (before is not None and after is not None):
+        raise ValueError("Provide limit 1–100 and at most one cursor")
+    params = {"limit": limit, "before": before, "after": after}
+    with _client() as c:
+        result = _knowledge_result(c.get("/conversation/messages", params={k: v for k, v in params.items() if v is not None}))
+    return {"items": [_chat_receipt(item) for item in result["items"]], "has_more": result["has_more"]}
+
+
 @mcp.tool()
 def send_conversation_message(client_message_id: UUID, text: str, context_node_id: UUID | None = None,
                               context_source_type: Literal["timelog", "activity"] | None = None,
-                              context_source_id: UUID | None = None) -> dict:
+                              context_source_id: UUID | None = None, reply_to_id: int | None = None) -> dict:
     """Send one user instruction through the same conversation as the site. Reuse its UUID on network retry.
 
     Read reply.status: saved confirms a write, answer returns information, clarify requires a user answer.
-    Optional context opens a specific knowledge node or a confirmed record. No duplicate message on retry.
+    Pass the receipt id you are replying to as reply_to_id. Omit it for a standalone instruction. Reuse the same text and reference on retry.
     """
     if (context_source_type is None) != (context_source_id is None):
         raise ValueError("Supply both context_source_type and context_source_id")
     fields = {"client_message_id": str(client_message_id), "text": text, "context_node_id": context_node_id,
               "context_source_type": context_source_type, "context_source_id": context_source_id}
     with _client() as c:
-        receipt = _knowledge_result(c.post("/conversation/messages", json={k: str(v) for k, v in fields.items() if v is not None}))
-    receipt["created_at"] = _utc_iso_to_beijing(receipt["created_at"])
-    for link in receipt["reply"]["links"]:
-        if link["href"].startswith("/") and not link["href"].startswith("//"):
-            link["web_url"] = PUBLIC_SITE + link["href"]
-    return receipt
+        body = {k: str(v) for k, v in fields.items() if v is not None}
+        body["reply_to_id"] = reply_to_id
+        receipt = _knowledge_result(c.post("/conversation/messages", json=body))
+    return _chat_receipt(receipt)
 
 
 if __name__ == "__main__":

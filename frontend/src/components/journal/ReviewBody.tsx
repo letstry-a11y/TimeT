@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Activity, BookOpen, Compass, Flag, Gift } from "lucide-react";
 import { Review, clockMinute, duration, name, dayLabel, stepText } from "@/lib/journal";
+import { periodKnowledgeLink } from "@/lib/knowledge";
 import { getStatusLabel } from "@/lib/utils";
 
 export function comparison(r: Review, zh: boolean) {
@@ -179,9 +180,15 @@ export default function ReviewBody({ r, zh }: { r: Review; zh: boolean }) {
         <div className="section-title"><h2><BookOpen size={18}/>{words("本期知识积累", "Knowledge this period")}</h2>
           <Link className="text-link" href="/knowledge">{words("打开知识树", "Open library")}</Link></div>
         <p>{zh ? `本期登记了 ${r.knowledge.books} 本书、${r.knowledge.insights} 条心得。` :
-          `${r.knowledge.books} books and ${r.knowledge.insights} lessons were added this period.`}</p>
+          `${r.knowledge.books} books and ${r.knowledge.insights} lessons were added this period.`}{" "}
+          {(r.knowledge.books > 0 || r.knowledge.insights > 0) && <Link className="text-link" href={periodKnowledgeLink("added", r.start, r.as_of)}>
+            {words("查看登记条目", "View added entries")}
+          </Link>}</p>
         <p className="muted">{zh ? `本期发生的实际记录中，有 ${r.knowledge.linked_sources} 段已关联知识。` :
-          `${r.knowledge.linked_sources} distinct time records from this period are linked to knowledge.`}</p>
+          `${r.knowledge.linked_sources} distinct time records from this period are linked to knowledge.`}{" "}
+          {r.knowledge.linked_sources > 0 && <Link className="text-link" href={periodKnowledgeLink("source", r.start, r.as_of)}>
+            {words("按原始记录查知识", "Explore by original record")}
+          </Link>}</p>
         {!!r.knowledge.items.length && <ul className="action-list">
           {r.knowledge.items.map((item) => <li key={item.id}><Link className="text-link" href={`/knowledge?node=${item.id}`}>
             {item.title}</Link>{" · "}{item.registered_day}{" · "}{item.kind === "book" ? words("书籍", "Book") : words("心得", "Lesson")}</li>)}
@@ -293,6 +300,7 @@ export function exportReview(r: Review, reflection: string, next: string, zh: bo
       "## " + w("本期知识积累", "Knowledge this period"),
       w("本期新登记书籍", "Books added") + " " + r.knowledge.books + " · " + w("新登记心得", "Lessons added") + " " + r.knowledge.insights,
       w("本期实际记录中已关联知识的时段", "Distinct time records from this period linked to knowledge") + " " + r.knowledge.linked_sources,
+      ...(r.knowledge.linked_sources ? ["[" + w("按原始记录查看当前知识库", "Explore original sources in the current library") + "](https://time.trackinbal.win" + periodKnowledgeLink("source", r.start, r.as_of) + ")"] : []),
       ...r.knowledge.items.map((item) => `- ${item.registered_day} · ${item.title} ([${w("查看条目", "Open item")}](https://time.trackinbal.win/knowledge?node=${item.id}))`),
     ] : []),
     ...(r.deliverables?.length ? [

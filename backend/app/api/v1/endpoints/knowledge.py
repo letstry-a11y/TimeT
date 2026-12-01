@@ -12,7 +12,7 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.journal import Anchor
-from app.schemas.knowledge import ArchiveFilter, BookStatus, Kind, KnowledgeSummary, KnowledgeView, KnowledgeWrite, SourceType, SourceView
+from app.schemas.knowledge import ArchiveFilter, BookStatus, Kind, KnowledgeSummary, KnowledgeView, KnowledgeWrite, PeriodBasis, SourceType, SourceView
 from app.services import knowledge
 from app.services.knowledge_export import export_markdown
 
@@ -30,11 +30,16 @@ async def nodes(db: Session, user: Owner, kind: Kind | None = None,
                 view: Literal["full", "summary"] = "full",
                 parent_id: UUID | None = None, roots_only: bool = False, inbox: bool = False,
                 archived: ArchiveFilter = "active", source_type: SourceType | None = None,
-                source_id: UUID | None = None, goal_id: UUID | None = None, skip: Offset = 0, limit: PageSize = 100):
-    """Filter by source, or by a goal's confirmed sessions. Yearly goals include their same-year quarterly children."""
+                source_id: UUID | None = None, goal_id: UUID | None = None, period_basis: PeriodBasis | None = None,
+                from_day: Anchor | None = None, to_day: Anchor | None = None, skip: Offset = 0, limit: PageSize = 100):
+    """Filter by source or goal. Period filters return books and insights, by Beijing registration or original start day.
+
+    Supply both inclusive dates with period_basis. Source period and goal filters must match the same confirmed record.
+    """
     return await knowledge.list_nodes(db, user.id, kind=kind, q=q, book_status=book_status, parent_id=parent_id,
                                       roots_only=roots_only, inbox=inbox, archived=archived,
                                       source_type=source_type, source_id=source_id, goal_id=goal_id,
+                                      period_basis=period_basis, from_day=from_day, to_day=to_day,
                                       skip=skip, limit=limit, summary=view == "summary")
 
 

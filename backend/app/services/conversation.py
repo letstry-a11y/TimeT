@@ -13,7 +13,7 @@ from app.models.journal import DailyActivity
 from app.models.knowledge import KnowledgeNode
 from app.models.time_log import TimeLog
 from app.schemas.conversation import MessageHistory, MessageIn, MessageOut, MessageReply
-from app.services import conversation_english, conversation_goals, conversation_knowledge, conversation_reflection, conversation_time, knowledge
+from app.services import conversation_english, conversation_goal_knowledge, conversation_goals, conversation_knowledge, conversation_reflection, conversation_reviews, conversation_time, knowledge
 from app.services.journal import lock_journal_user
 
 
@@ -109,7 +109,11 @@ async def interpret(db, user_id, command, previous):
             message = ("The selected source is unavailable. Open one of your own records first."
                        if conversation_english.is_english(text) else "找不到这条来源记录。请重新打开你自己的时间记录。")
             return MessageReply(status="clarify", message=message)
-    reply = await conversation_reflection.respond(db, user_id, text, command, recent, pending)
+    reply = await conversation_goal_knowledge.respond(db, user_id, text, pending)
+    if reply is None:
+        reply = await conversation_reviews.respond(db, user_id, text, command, pending)
+    if reply is None:
+        reply = await conversation_reflection.respond(db, user_id, text, command, recent, pending)
     if reply is None:
         reply = await conversation_english.respond(db, user_id, text, command, context)
     if reply is None:

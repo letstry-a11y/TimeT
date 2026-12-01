@@ -76,7 +76,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             if url.path == "/fixture-external" or (url.path == "/conversation" and url.query == "platform-check=1"):
-                page = b"<h1>External test page</h1>" if url.path == "/fixture-external" else PAGE.encode()
+                page = (b'<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                        b'<title>External test page</title><p>External destination loaded</p></html>'
+                        if url.path == "/fixture-external" else PAGE.encode())
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html;charset=utf-8")
                 self.end_headers()

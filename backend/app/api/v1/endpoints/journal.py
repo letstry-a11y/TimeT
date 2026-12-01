@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.crud.goal import get_goal
-from app.crud.timelog import to_naive_utc
 from app.db.session import get_db
 from app.models.goal import Goal, GoalStatus
 from app.models.journal import DailyActivity, GoalReward, JournalAvailability, ReviewSnapshot
@@ -18,6 +17,7 @@ from app.services.journal import (
     DAY, assert_free_interval, availability_start, day_summary, entries_between,
     local_day, lock_journal_user, midnight_utc, period_window,
 )
+from app.services.review_archives import latest_version, stage_archive
 from app.services.reviews import build_review, focus_options
 
 router = APIRouter()
@@ -128,12 +128,6 @@ def archive_view(row):
             "reflection": row.reflection, "next_step": row.next_step}
 
 
-async def latest_version(db, user_id, kind, start):
-    return await db.scalar(select(ReviewSnapshot).where(
-        ReviewSnapshot.user_id == user_id, ReviewSnapshot.kind == kind,
-        ReviewSnapshot.period_start == start).order_by(ReviewSnapshot.version.desc()).limit(1))
-
-
 @router.get("/review")
 async def preview(kind: Period, anchor: Anchor, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     report = await build_review(db, user.id, kind, anchor)
@@ -164,26 +158,8 @@ async def read_archive(archive_id: UUID, db: AsyncSession = Depends(get_db), use
 
 @router.post("/archives")
 async def save_archive(body: ArchiveInput, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
-    start, _ = period_window(body.kind, body.anchor)
-    latest = await latest_version(db, user.id, body.kind, start)
-    if latest and (latest.snapshot["fingerprint"], latest.reflection, latest.next_step) == (
-        body.fingerprint, body.reflection, body.next_step
-    ):
-        return archive_view(latest)
-    if (latest.version if latest else 0) != body.base_version:
-        raise HTTPException(409, "A newer version exists. Refresh before saving.")
-    cutoff = to_naive_utc(body.evaluated_at)
-    if cutoff > datetime.utcnow():
-        raise HTTPException(422, "The preview time is in the future")
-    # Use the same instant for both reads. In a partial period even an unchanged
-    # previous-period interval can gain minutes between opening and saving.
-    report = await build_review(db, user.id, body.kind, body.anchor, now=cutoff)
-    if report["fingerprint"] != body.fingerprint:
-        raise HTTPException(409, "The underlying records changed. Refresh before saving.")
-    row = ReviewSnapshot(user_id=user.id, kind=body.kind, period_start=start, version=body.base_version + 1,
-                         snapshot=report, reflection=body.reflection, next_step=body.next_step)
-    db.add(row)
     try:
+        row = await stage_archive(db, user.id, body)
         await db.commit()
     except IntegrityError:
         await db.rollback()

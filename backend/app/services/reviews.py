@@ -66,7 +66,8 @@ async def period_knowledge(db, user_id, lower, upper, evaluated_at):
     for source_type, model in (("timelog", TimeLog), ("activity", DailyActivity)):
         cited = select(KnowledgeSource.node_id).join(KnowledgeNode, KnowledgeNode.id == KnowledgeSource.node_id).where(
             KnowledgeSource.source_type == source_type, KnowledgeSource.source_id == model.id,
-            KnowledgeNode.user_id == user_id, KnowledgeSource.created_at <= evaluated_at,
+            KnowledgeNode.user_id == user_id, KnowledgeNode.kind.in_(("book", "insight")),
+            KnowledgeSource.created_at <= evaluated_at,
         ).exists()
         statement = select(func.count().label("n")).select_from(model).where(
             model.start_time >= lower, model.start_time < upper, *confirmed_source_conditions(model, user_id, evaluated_at), cited,
