@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -22,6 +22,7 @@ import toast from "react-hot-toast";
 import { useTranslation } from "@/i18n";
 import { useAuthStore } from "@/store/auth";
 import { useTimeTrackerChanges } from "@/lib/useTimeTrackerChanges";
+import { useRecordAnchor } from "@/hooks/useRecordAnchor";
 import api, { timelogApi } from "@/lib/api";
 import { parseUtcMs } from "@/lib/utils";
 import {
@@ -121,7 +122,6 @@ export default function Daybook() {
   const words = (cn: string, en: string) => (zh ? cn : en);
   const [day, setDay] = useState(today);
   const [anchor, setAnchor] = useState("");
-  const scrolled = useRef("");
   const [preset, setPreset] = useState<Capture | null>(null);
   const [selectedFocus, setSelectedFocus] = useState("");
   const userId = useAuthStore((s) => s.user?.id);
@@ -153,7 +153,6 @@ export default function Daybook() {
       const wanted = new URLSearchParams(window.location.search).get("day");
       if (wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) && wanted >= "1900-01-01" && wanted <= today()) setDay(wanted);
       const hash = window.location.hash.slice(1);
-      scrolled.current = "";
       setAnchor(/^entry-[a-f\d-]{36}$/i.test(hash) ? hash : "");
     };
     readLocation();
@@ -166,11 +165,7 @@ export default function Daybook() {
   }, []);
   const data = daily.data,
     week = weekly.data?.report;
-  useEffect(() => {
-    if (!anchor || daily.data?.day !== day || scrolled.current === anchor) return;
-    const row = document.getElementById(anchor);
-    if (row) { row.scrollIntoView({ block: "nearest" }); scrolled.current = anchor; }
-  }, [anchor, day, daily.data]);
+  useRecordAnchor(anchor, data?.day === day, !!week || weekly.error);
   const focus = data?.goals.find((g) => g.id === selectedFocus) || data?.goals[0];
   const [nowMs, setNowMs] = useState(() => Date.now());
   const entries = data?.day === day ? data.entries : undefined;

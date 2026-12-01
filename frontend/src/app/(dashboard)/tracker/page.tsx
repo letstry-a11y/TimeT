@@ -25,6 +25,7 @@ import { TrackerEntryDialog, type EntryDraft } from "@/components/journal/Tracke
 import { formatElapsed, useElapsedTime } from "@/components/Timer";
 import { useGoals } from "@/hooks/useGoals";
 import { useTimelogs } from "@/hooks/useTimelogs";
+import { useRecordAnchor } from "@/hooks/useRecordAnchor";
 import { useTranslation } from "@/i18n";
 import { dayLabel, planTiming, today } from "@/lib/journal";
 import {
@@ -63,7 +64,6 @@ export default function TrackerPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("day");
   const [currentDate, setCurrentDate] = useState(getBeijingNow);
   const [entryAnchor, setEntryAnchor] = useState("");
-  const scrolledAnchor = useRef("");
   useEffect(() => {
     const readLocation = () => {
       const day = new URLSearchParams(window.location.search).get("day");
@@ -75,7 +75,6 @@ export default function TrackerPage() {
         }
       }
       const anchor = window.location.hash.slice(1);
-      scrolledAnchor.current = "";
       setEntryAnchor(anchor.startsWith("log-") ? anchor : "");
     };
     readLocation();
@@ -223,14 +222,7 @@ export default function TrackerPage() {
     return groups;
   }, [timelogs, currentDate, viewMode, weekDates]);
 
-  useEffect(() => {
-    if (!entryAnchor || isLoading || scrolledAnchor.current === entryAnchor) return;
-    const row = document.getElementById(entryAnchor);
-    if (row) {
-      row.scrollIntoView({ block: "nearest" });
-      scrolledAnchor.current = entryAnchor;
-    }
-  }, [entryAnchor, groupedLogs, isLoading]);
+  useRecordAnchor(entryAnchor, !isLoading);
 
   const navigate = (direction: number) => {
     const move = viewMode === "day" ? direction : direction * 7;

@@ -100,10 +100,23 @@ async function main() {
       await wait('document.querySelectorAll(".chat-turn").length > ' + n);
       assert.equal(await ev('document.querySelector("textarea").value'), '');
     };
-    const layout = async width => {
-      await c('Emulation.setDeviceMetricsOverride', {width, height: 812, deviceScaleFactor: 1, mobile: width < 700});
+    const layout = async (width, height = 812) => {
+      await c('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: width < 700});
       const overflow = await ev('document.documentElement.scrollWidth > document.documentElement.clientWidth + 1');
       assert.equal(overflow, false, 'Horizontal overflow at ' + width);
+    };
+    const visibleRecord = async id => {
+      await wait('document.getElementById(' + q(id) + ')?.getAttribute("aria-current") === "true"');
+      const box = await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {' +
+        'const row=document.getElementById(' + q(id) + '), r=row.getBoundingClientRect();' +
+        'const tabs=document.querySelector(".mobile-tabs").getBoundingClientRect(), top=visualViewport.offsetTop;' +
+        'const bottom=Math.min(top+visualViewport.height,tabs.top), text=row.querySelector(".entry-text").getBoundingClientRect();' +
+        'resolve({top:r.top,bottom:r.bottom,height:r.height,textTop:text.top,viewTop:top,viewBottom:bottom});' +
+        '})))');
+      const fits = box.height <= box.viewBottom - box.viewTop;
+      assert.ok(box.top >= box.viewTop - 1 && (fits ? box.bottom <= box.viewBottom + 1 : box.textTop + 20 <= box.viewBottom),
+        'Source row is obscured: ' + JSON.stringify(box));
+      return box;
     };
     const screenshot = async name => {
       if (!screenshotDir) return;
@@ -116,13 +129,49 @@ async function main() {
     await type('#email', email); await type('#password', password); await click('button[type=submit]');
     await wait('location.pathname === "/conversation" && document.querySelector(".chat-welcome")');
     await screenshot('conversation-empty');
+    const activityDay = '2025-04-11', activityId = randomUUID(), lessonId = randomUUID();
+    const activity = {category:'daily', start_time:activityDay+'T01:10:00Z', end_time:activityDay+'T01:35:00Z',
+      note:'Source visible above mobile tabs'};
+    await request('journal/activities/' + activityId, 'PUT', activity);
+    await request('knowledge/nodes/' + lessonId, 'PUT', {kind:'insight', title:'Original activity layout',
+      source_type:'activity', source_id:activityId});
+    for (const userScrolled of [false, true]) {
+      await goto('/knowledge?node=' + lessonId);
+      const selector = 'a[href*="#entry-' + activityId + '"]';
+      await wait('document.querySelector(' + q(selector) + ')');
+      const held = new Promise(resolve => { onPause = params => resolve(params.requestId); });
+      await c('Fetch.enable', {patterns:[{urlPattern:'*/api/v1/journal/review?*anchor=' + activityDay + '*'}]});
+      if (userScrolled) await goto('/dashboard?day=' + activityDay + '#entry-' + activityId);
+      else await click(selector);
+      await visibleRecord('entry-' + activityId);
+      if (userScrolled) {
+        await c('Input.dispatchMouseEvent', {type:'mouseWheel', x:170, y:210, deltaX:0, deltaY:-1800});
+        await wait('window.scrollY < 2');
+      }
+      await c('Fetch.continueRequest', {requestId:await held});
+      await c('Fetch.disable'); onPause = null;
+      await wait('document.querySelector(".spark-week")');
+      if (userScrolled) {
+        await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+        assert.ok(await ev('window.scrollY < 2'), 'Late chart pulled the user back to the entry');
+      } else await visibleRecord('entry-' + activityId);
+    }
+    await goto('/conversation'); await wait('document.querySelector(".chat-welcome")');
+    await request('journal/activities/' + activityId, 'PUT', {...activity, note:'较长的原始记录需要保留开头。'.repeat(70)});
+    await goto('/dashboard?day=' + activityDay + '#entry-' + activityId);
+    await wait('document.querySelector(".spark-week")');
+    const tall = await visibleRecord('entry-' + activityId);
+    assert.ok(tall.height > tall.viewBottom - tall.viewTop, 'Long-record fixture must exceed the visible viewport');
+    console.log('PASS mobile source row and oversized first line on direct and client navigation, delayed chart and manual scrolling');
+    await goto('/conversation'); await wait('document.querySelector(".chat-welcome")');
     await send('建立主题 阅读方法');
     await send('在阅读方法下添加书《学习之道》');
     await send('把《学习之道》标为在读');
     assert.equal((await request('knowledge/nodes?kind=book'))[0].book_status, 'reading');
 
+    await layout(390, 568);
     await goto('/tracker?day=2025-12-01#log-' + source.id);
-    await wait('document.getElementById(' + q('log-' + source.id) + ')');
+    await visibleRecord('log-' + source.id);
     await click('#log-' + source.id + ' a[href*="source_id"]');
     await wait('document.querySelector(".chat-context") && !document.querySelector(".chat-welcome") && document.querySelectorAll(".chat-turn").length===3');
     await wait('document.querySelector(".chat-context")?.innerText.includes("Read a chapter")');
@@ -134,7 +183,9 @@ async function main() {
     await layout(320); await screenshot('conversation-mobile');
     await goto('/knowledge?node=' + insight.id);
     await wait('document.querySelector(".kn-detail")?.innerText.includes("用自己的话复述")');
-    await click('a[href*="#log-"]'); await wait('document.getElementById(' + q('log-' + source.id) + ')');
+    await layout(320, 568);
+    await click('a[href*="#log-"]'); await visibleRecord('log-' + source.id);
+    await layout(320);
     // A linked insight stays with its goal while searching, opening the source and returning.
     await goto('/goals?year=2025&quarter=4#goal-' + goal.id);
     await wait('document.querySelector(' + q('a[href="/knowledge?goal_id=' + goal.id + '"]') + ')');
