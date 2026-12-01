@@ -3,11 +3,10 @@ import hashlib
 import re
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from app.schemas.conversation import MessageLink, MessageReply
+from app.schemas.conversation import MessageReply
 from app.schemas.knowledge import KnowledgeWrite
-from app.services import journal, knowledge
-from app.services import conversation_drafts
-from app.services.conversation_knowledge import node_link
+from app.services import conversation_drafts, conversation_source_choices, knowledge
+from app.services.conversation_knowledge import book_for_source, node_link
 
 START = {
     "从这段工作提炼一条经验", "从这段工作中提炼一条经验", "从这条记录提炼一条经验", "从这段工作提炼心得",
@@ -61,39 +60,21 @@ def candidate_reply(draft, prefix=""):
     return reply
 
 
-async def candidates(db, uid, en=False):
-    rows = await knowledge.list_source_candidates(db, uid, limit=6)
-    links = []
-    for r in rows:
-        start = (r.start_time + journal.BEIJING).strftime("%H:%M")
-        end = (r.end_time + journal.BEIJING).strftime("%H:%M")
-        note = (r.note or ("Time record" if en else "时间记录"))[:90]
-        links.append(MessageLink(label=f"{r.day} {start}–{end} · {note}",
-                                 href=f"/conversation?intent=knowledge&source_type={r.source_type}&source_id={r.source_id}&day={r.day}"))
-    if rows:
-        msg = ("Choose a completed record to reflect on." if en else "最近七天有这些尚未关联知识的已完成记录。选择一条再提炼。")
-    else:
-        msg = ("No eligible unlinked records in the last seven days." if en else "最近七天没有找到尚未关联知识的已完成记录。")
-    return MessageReply(status="answer", message=msg, links=links)
-
-
-async def start(db, uid, command, recent, en):
+async def start(db, uid, command, recent, en, *, source=None):
     typ, source_id = command.context_source_type, command.context_source_id
     if source_id is None and recent and not command.context_node_id:
         typ, source_id = recent.context_source_type, recent.context_source_id
     if source_id is None:
-        choices = await candidates(db, uid, en)
-        choices.status = "clarify"
-        choices.message = ("Which completed time record should be the source?" if en else "你希望从哪一条已完成记录中提炼？") + "\n" + choices.message
-        return choices
-    source = await knowledge.get_source(db, uid, typ, source_id)
-    parent = await knowledge.get_node(db, uid, command.context_node_id) if command.context_node_id else None
+        return await conversation_source_choices.choices(db, uid, command, en)
+    source = source or await knowledge.get_source(db, uid, typ, source_id)
+    parent = (await knowledge.get_node(db, uid, command.context_node_id) if command.context_node_id else
+              await book_for_source(db, uid, typ, source_id))
     token = str(command.client_message_id)
     draft = dict(flow="reflection", origin=token, turn=token, head=token, closed=False,
                  language="en" if en else "zh", type=typ, source=str(source_id),
                  node=str(parent.id) if parent else None, node_title=parent.title if parent else None,
                  signature=signature(source), candidate=quote_from_note(source.note))
-    label = (source.note or ("Time record" if en else "时间记录"))[:220]
+    label = conversation_source_choices.source_label(source, en, limit=220)
     return candidate_reply(draft, f"Source: {label}" if en else f"原始记录「{label}」。")
 
 
@@ -139,8 +120,11 @@ async def respond(db, uid, text, command, recent, pending, *, fallback=False):
     key = text.strip().rstrip("。.!！?？").casefold()
     en = bool(re.match("[A-Za-z]", text))
     if not fallback:
+        chosen = await conversation_source_choices.respond(db, uid, command, key, pending, start)
+        if chosen is not None:
+            return chosen
         if key in CANDIDATES:
-            return await candidates(db, uid, en)
+            return await conversation_source_choices.choices(db, uid, command, en)
         if key in START:
             return await start(db, uid, command, recent, en)
     if not pending or pending.get("flow") != "reflection":

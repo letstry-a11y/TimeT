@@ -7,6 +7,8 @@ from sqlalchemy import func, select
 from app.models.journal import DailyActivity
 from app.models.goal import Goal, GoalType
 from app.models.knowledge import KnowledgeNode, KnowledgeSource
+from app.models.user import User
+from app.services import journal
 
 URL = "/api/v1/conversation/messages"
 
@@ -144,3 +146,79 @@ async def test_multiple_source_books_require_explicit_destination_and_work_keeps
     moved = await send(c, f"移到第 {selected} 项", reply_to_id=choice["id"])
     assert moved["reply"]["status"] == "saved"
     assert (await c.get(f"/api/v1/knowledge/nodes/{work_id}")).json()["parent_id"] == books[1]
+
+
+@pytest.mark.asyncio
+async def test_spoken_date_and_number_choose_one_owned_source_and_reuse_book(authenticated_client, db_session, test_user):
+    c = authenticated_client
+    yesterday = journal.local_day(datetime.utcnow()) - timedelta(days=1)
+    begin = journal.midnight_utc(yesterday)
+    other = User(email="another@example.test", username="another-reader", hashed_password="unused")
+    db_session.add(other)
+    await db_session.flush()
+    originals = []
+    for hour in range(8):
+        row = DailyActivity(user_id=test_user.id, category="other", note=f"Activity {hour}",
+                            start_time=begin + timedelta(hours=hour), end_time=begin + timedelta(hours=hour, minutes=30))
+        db_session.add(row)
+        originals.append(row)
+    for user_id, offset, note in ((other.id, 0, "Other account"), (test_user.id, -1, "Different Beijing day")):
+        start = begin + timedelta(hours=offset)
+        db_session.add(DailyActivity(user_id=user_id, category="other", note=note, start_time=start,
+                                     end_time=start + timedelta(minutes=30)))
+    await db_session.commit()
+    book = await send(c, "添加书《实践记录》", reply_to_id=None)
+    book_id = book["reply"]["context_node_id"]
+    await send(c, "关联这本书与这条记录", context_node_id=book_id, context_source_type="activity",
+               context_source_id=str(originals[0].id), reply_to_id=None)
+    menu = await send(c, "从昨天的工作记录提炼一条经验", reply_to_id=None)
+    assert len(menu["reply"]["links"]) == 6 and "下一页" in menu["reply"]["message"]
+    next_page = await send(c, "下一页", reply_to_id=menu["id"])
+    choices = next_page["reply"]
+    assert len(choices["links"]) == 2
+    assert str(originals[0].id) in choices["links"][1]["href"]
+    assert "00:00–00:30" in choices["message"]
+    assert all(word not in (choices["message"] + menu["reply"]["message"])
+               for word in ("Other account", "Different Beijing day"))
+    assert "最新" in (await send(c, "第一条", reply_to_id=menu["id"]))["reply"]["message"]
+    invalid = await send(c, "第九条", reply_to_id=next_page["id"])
+    assert invalid["reply"]["status"] == "clarify"
+    draft = await send(c, "就选第二条吧", reply_to_id=invalid["id"])
+    assert draft["reply"]["context_source_id"] == str(originals[0].id)
+    assert draft["reply"]["context_node_id"] == book_id and "具体做法" in draft["reply"]["message"]
+    assert (await send(c, "第一条", reply_to_id=next_page["id"]))["reply"]["status"] == "clarify"
+    counted = select(func.count()).select_from(KnowledgeNode).where(KnowledgeNode.kind == "insight")
+    assert await db_session.scalar(counted) == 0
+    revised = await send(c, "先记录假设再验证。", reply_to_id=draft["id"])
+    saved = await send(c, "保存这条", reply_to_id=revised["id"])
+    assert saved["reply"]["status"] == "saved"
+    node = await db_session.get(KnowledgeNode, UUID(saved["reply"]["context_node_id"]))
+    assert node.parent_id == UUID(book_id) and node.source_id == originals[0].id
+    assert await db_session.scalar(counted) == 1
+    assert await db_session.scalar(select(func.count()).select_from(DailyActivity)) == 10
+
+
+@pytest.mark.asyncio
+async def test_dated_choices_recheck_changed_date_and_allow_cancellation(authenticated_client, db_session, test_user):
+    c = authenticated_client
+    first = datetime(2024, 2, 28, 16)
+    row = DailyActivity(user_id=test_user.id, category="other", note="Result: Verified the assumption.",
+                        start_time=first, end_time=first + timedelta(minutes=30))
+    db_session.add(row)
+    await db_session.commit()
+    invalid = await send(c, "从2024-02-30的工作记录提炼一条经验", reply_to_id=None)
+    assert invalid["reply"]["status"] == "clarify" and not invalid["reply"]["links"]
+    menu = await send(c, "Draft a lesson from 2024-02-29 work records", reply_to_id=None)
+    assert str(row.id) in menu["reply"]["links"][0]["href"]
+    assert "2024-02-29 00:00" in menu["reply"]["message"]
+    row.start_time += timedelta(days=1)
+    row.end_time += timedelta(days=1)
+    await db_session.commit()
+    changed = await send(c, "choose 1", reply_to_id=menu["id"])
+    assert changed["reply"]["status"] == "clarify" and "date" in changed["reply"]["message"]
+    empty = await send(c, "从2024-02-29的工作中提炼一条经验", reply_to_id=None)
+    assert not empty["reply"]["links"] and "没有" in empty["reply"]["message"]
+    current = await send(c, "从2024-03-01的记录提炼心得", reply_to_id=None)
+    assert (await send(c, "取消", reply_to_id=current["id"]))["reply"]["status"] == "answer"
+    assert "结束" in (await send(c, "第一条", reply_to_id=current["id"]))["reply"]["message"]
+    assert await db_session.scalar(select(func.count()).select_from(KnowledgeNode)) == 0

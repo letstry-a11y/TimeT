@@ -269,6 +269,20 @@ async function main() {
 
     await goto('/conversation');
     await wait('document.querySelector(".chat-thread")?.innerText.includes("建立主题 阅读复盘")');
+    await send('从2025-12-01的工作记录提炼一条经验');
+    await wait('document.querySelector(".chat-turn:last-of-type .chat-reply")?.innerText.includes("2.")');
+    const numbered = await ev('document.querySelector(".chat-turn:last-of-type .chat-reply").innerText');
+    assert.ok(numbered.includes('12:00–12:35') && numbered.includes('Read a chapter'));
+    await send('第二条');
+    await wait('document.querySelector(".chat-turn:last-of-type .chat-reply")?.innerText.includes("Read a chapter")');
+    const beforeSaving = (await request('knowledge/nodes?kind=insight')).length;
+    await send('改成：写完一段就复述一次。');
+    assert.equal((await request('knowledge/nodes?kind=insight')).length, beforeSaving);
+    await send('保存这条');
+    const selected = await request('knowledge/nodes?kind=insight&q=' + encodeURIComponent('写完一段'));
+    assert.equal(selected.length, 1);
+    assert.equal(selected[0].source_id, source.id);
+    console.log('PASS dated conversation → numbered original → approved lesson linked to the selected time');
     const privateDraft = '只在第一个测试帐号中起草';
     await type('textarea', privateDraft);
     await wait('document.querySelector("textarea")?.value === ' + q(privateDraft));
