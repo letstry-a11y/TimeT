@@ -1,7 +1,7 @@
 # Frontend Dockerfile - Static export + Nginx
 # 前端使用 output: 'export' 模式，生成纯静态文件，用 Nginx 托管
 
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
@@ -9,7 +9,7 @@ WORKDIR /app
 COPY frontend/package*.json ./
 
 # Install dependencies
-RUN npm ci --no-audit --fund=false
+RUN --mount=type=cache,id=timet-frontend-npm,target=/root/.npm,sharing=locked npm ci --no-audit --fund=false
 
 # Copy source code
 COPY frontend/ .

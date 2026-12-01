@@ -172,24 +172,51 @@ export default function Daybook() {
     if (row) { row.scrollIntoView({ block: "nearest" }); scrolled.current = anchor; }
   }, [anchor, day, daily.data]);
   const focus = data?.goals.find((g) => g.id === selectedFocus) || data?.goals[0];
-  const nowMs = Date.now();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const entries = data?.day === day ? data.entries : undefined;
   const startMinute = data?.available_start_minute ?? 0;
   const midnight = Date.parse(day + "T00:00:00+08:00");
   const minuteOfDay = (nowMs - midnight) / 60000;
   const outsideFocusWindow = startMinute > 0 && (minuteOfDay < startMinute || minuteOfDay + 15 > 1440);
   useEffect(() => {
-    if (!startMinute || day !== today()) return;
-    const now = Date.now();
     const nextMidnight = midnight + 1440 * 60000;
-    const boundaries = [midnight + startMinute * 60000, nextMidnight - 15 * 60000 + 1, nextMidnight];
-    const next = Math.min(...boundaries.filter((boundary) => boundary > now));
-    if (!Number.isFinite(next)) return;
-    const timer = window.setTimeout(() => {
-      setDay(today());
-      setRefresh((v) => v + 1);
-    }, next - now + 20);
-    return () => window.clearTimeout(timer);
-  }, [day, midnight, startMinute, refresh]);
+    const viewingToday = day === today();
+    const availabilityChanges = viewingToday && startMinute > 0
+      ? [midnight + startMinute * 60000, nextMidnight - 15 * 60000 + 1]
+      : [];
+    const boundaries = availabilityChanges.length ? [...availabilityChanges, nextMidnight] : [];
+    for (const entry of entries ?? []) {
+      if (entry.state !== "planned" || !entry.end_time) continue;
+      const start = parseUtcMs(entry.start_time);
+      // The focus card shows the plan when its start is less than 15 minutes away.
+      boundaries.push(start - 15 * 60000 + 1, start, parseUtcMs(entry.end_time));
+    }
+    let lastChecked = Date.now();
+    let timer: number | undefined;
+    const updateClock = () => {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      const now = Date.now();
+      const availabilityChanged = availabilityChanges.some(at => lastChecked < at && at <= now);
+      lastChecked = now;
+      setNowMs(now);
+      if (viewingToday && now >= nextMidnight) {
+        setDay(selected => selected === day ? today() : selected);
+        return;
+      }
+      if (availabilityChanged) setRefresh(value => value + 1);
+      const next = boundaries.reduce((first, at) => at > now && at < first ? at : first, Infinity);
+      if (Number.isFinite(next)) timer = window.setTimeout(updateClock, Math.min(next - now, 2_147_483_647));
+    };
+    updateClock();
+    document.addEventListener("visibilitychange", updateClock);
+    window.addEventListener("focus", updateClock);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", updateClock);
+      window.removeEventListener("focus", updateClock);
+    };
+  }, [day, midnight, startMinute, entries]);
   const running = data?.entries.find((e) => e.state === "running");
   const nextPlan = data?.entries.find(
     (e) => e.state === "planned" && e.end_time && parseUtcMs(e.end_time) > nowMs,
@@ -415,7 +442,7 @@ export default function Daybook() {
                           href={`/conversation?intent=knowledge&source_type=${e.category === "goal" ? "timelog" : "activity"}&source_id=${e.id}&day=${day}`}>
                           <BookOpen size={15}/> {words("记心得", "Save a lesson")}
                         </Link>}
-                        {e.state === "planned" && e.end_time && parseUtcMs(e.end_time) <= Date.now() && (
+                        {e.state === "planned" && e.end_time && parseUtcMs(e.end_time) <= nowMs && (
                           <button
                             className="text-link"
                             disabled={!!pending}

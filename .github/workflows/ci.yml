@@ -74,7 +74,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
@@ -86,11 +86,21 @@ jobs:
         working-directory: ./frontend
         run: npm run lint
 
+      - name: Test draft synchronization and spoken feedback
+        working-directory: ./frontend
+        run: node --test tests/*.test.cjs
+
       - name: Build
         working-directory: ./frontend
         env:
           NEXT_PUBLIC_API_URL: ''
         run: npm run build
+
+      - name: Test long reviews in a mobile viewport
+        working-directory: ./frontend
+        env:
+          CHROME_BIN: google-chrome
+        run: node tests/review-deliverables.browser.cjs
 
   # Docker Build Test
   docker-build:

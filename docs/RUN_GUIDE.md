@@ -7,8 +7,8 @@
 - pip (Python 包管理器)
 
 ### 前端 (Frontend)
-- Node.js 18+
-- npm 或 yarn
+- Node.js 24 LTS
+- npm 和仓库中的 package-lock.json
 
 ---
 
@@ -46,7 +46,7 @@
 
 2. 安装 Node.js 依赖（首次运行需要）：
    ```bash
-   npm install
+   npm ci
    ```
 
 3. 启动前端开发服务：
@@ -56,7 +56,7 @@
 
 4. 看到以下输出表示启动成功：
    ```
-   ▲ Next.js 14.1.0
+   ▲ Next.js 16
    - Local:        http://localhost:3000
    ✓ Ready in Xs
    ```
@@ -111,7 +111,7 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 尝试使用淘宝镜像源：
 ```bash
-npm install --registry=https://registry.npmmirror.com
+npm ci --registry=https://registry.npmmirror.com
 ```
 
 ### 4. 数据库迁移
@@ -181,6 +181,6 @@ TimeT/
 ## 技术栈
 
 - **后端**: Python, FastAPI, SQLAlchemy, SQLite
-- **前端**: Next.js 14, React 18, TypeScript, Tailwind CSS
+- 前端使用 Next.js 16、React 19、TypeScript 和 Tailwind CSS。
 - **状态管理**: Zustand
 - **HTTP 客户端**: Axios

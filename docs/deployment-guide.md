@@ -27,7 +27,7 @@
 |-----|------|
 | 操作系统 | Windows Server 2016/2019/2022 |
 | Python | 3.10+ |
-| Node.js | 18+ |
+| Node.js | 24 LTS |
 | 网络 | 企业 VPN 已配置 |
 
 ---
@@ -47,7 +47,7 @@
 3. **验证安装**
    ```powershell
    python --version   # 应显示 3.10+
-   node --version     # 应显示 18+
+   node --version     # 应显示 v24.x
    npm --version
    ```
 
@@ -86,11 +86,8 @@ pause
 # 进入前端目录
 cd "D:\ai demo\TimeFeatureAdd\frontend"
 
-# 安装依赖
-npm install
-
-# 构建生产版本
-npm run build
+# 使用仓库锁文件安装依赖
+npm ci
 ```
 
 **配置 API 地址（重要）**
@@ -100,6 +97,8 @@ npm run build
 NEXT_PUBLIC_API_URL=http://192.168.x.x:8000
 ```
 > 将 `192.168.x.x` 替换为服务器实际内网 IP
+
+在后端的 `CORS_ORIGINS` 中配置实际前端来源。保存前端环境文件后，在同一目录执行 `npm run build`，API 地址会写入静态产物。
 
 **创建启动脚本** `D:\ai demo\TimeFeatureAdd\start_frontend.bat`:
 ```batch
@@ -124,13 +123,10 @@ if __name__ == "__main__":
     )
 ```
 
-**修改前端** `frontend\package.json` 中的 start 脚本:
-```json
-{
-  "scripts": {
-    "start": "next start -H 0.0.0.0 -p 3000"
-  }
-}
+前端的 `npm start` 提供已经构建的 `out` 目录，默认端口为 3000。需要其他端口时在启动前设置环境变量。
+```powershell
+$env:PORT = "3001"
+npm start
 ```
 
 ---
@@ -288,7 +284,7 @@ pip install -r requirements.txt
 
 # 4. 重新构建前端
 cd ..\frontend
-npm install
+npm ci
 npm run build
 
 # 5. 启动服务

@@ -1,8 +1,10 @@
 # TimeTracker 的 Web 与 iPhone 共用架构
 
-本轮实际交付采用同源 WKWebView iPhone 客户端，共享 Docker Nginx 提供的 Web 页面、登录、知识与时间 API。模拟器、真机构建及安装步骤见 [iPhone 客户端](../native/ios/README.md)。下文保留此前评审中的架构选项和验证记录。
+当前实现由 Next.js 16 和 React 19 生成静态页面，Docker Nginx 同源提供页面和 FastAPI 接口。iPhone 的 Swift 客户端通过 WKWebView 打开同一版本，知识树、时间手帐、对话回执和复盘共用一份实现。麦克风权限、深层链接和分享面板接入 iOS 的原生能力。[iPhone 客户端与验收](../native/ios/README.md) · [对话和知识库用法](knowledge-system.md)
 
-2026 年 12 月 1 日评审版，待批准实施。覆盖 TimeT 的 Web、iPhone 和个人时间管理 Agent。下文区分已复现的行为与实施后的验收值。
+## 2026 年 12 月 1 日架构评审记录
+
+以下保留当时评估的移动打包方案、技术版本和验收基线。
 
 ## 设计目标
 
