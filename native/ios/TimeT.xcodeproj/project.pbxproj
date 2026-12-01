@@ -1,0 +1,349 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		64EDA7777C9BDA561C52C1A1 /* InfoPlist.xcstrings */ = { isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		ED0C09FAF760112CA726DA8F /* InfoPlist.xcstrings in build */ = { isa = PBXBuildFile; fileRef = 64EDA7777C9BDA561C52C1A1 /* InfoPlist.xcstrings */; };
+		4411227784337DBB3AE28994 /* App.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = App.swift;
+			sourceTree = "<group>";
+		};
+		2C229AD5B92EA35911E88EF7 /* App.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 4411227784337DBB3AE28994 /* App.swift */;
+		};
+		3DE43359207FDF4A1841589C /* Site.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Site.swift;
+			sourceTree = "<group>";
+		};
+		D2B33E5D720DBCF3A9449020 /* Site.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 3DE43359207FDF4A1841589C /* Site.swift */;
+		};
+		55032DBA76EEE5A02CD1289C /* JournalController.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = JournalController.swift;
+			sourceTree = "<group>";
+		};
+		EDD9EC855E984FB012817AD2 /* JournalController.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 55032DBA76EEE5A02CD1289C /* JournalController.swift */;
+		};
+		7B594B6DB375E1BF3F23CDD6 /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		28AAD1477D5182D66D4B03B3 /* Assets.xcassets */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder.assetcatalog;
+			path = Assets.xcassets;
+			sourceTree = "<group>";
+		};
+		EC24FD49807B04DC08DBA925 /* Assets.xcassets in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 28AAD1477D5182D66D4B03B3 /* Assets.xcassets */;
+		};
+		4EAFE2774BAD49A472665788 /* JournalUITests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = JournalUITests.swift;
+			sourceTree = "<group>";
+		};
+		E5D2D7E0AAD1C70A6C2CCB97 /* JournalUITests.swift in build */ = {
+			isa = PBXBuildFile;
+			fileRef = 4EAFE2774BAD49A472665788 /* JournalUITests.swift */;
+		};
+		AE5E0621E8D97FD96B3BBF63 /* TimeT.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			path = TimeT.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+			includeInIndex = 0;
+		};
+		45AA63EE08112E18B85696EC /* TimeTUITests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			path = TimeTUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+			includeInIndex = 0;
+		};
+		C649629229F6187C3D12CE69 /* Main Group */ = {
+			isa = PBXGroup;
+			children = (
+				E6997EB82C6EB05BA6508DA0 /* App Files */,
+				C025D2AE33754D4BFE4D335C /* Test Files */,
+				FE0A091FDBFB3E9C31B7A1BD /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E6997EB82C6EB05BA6508DA0 /* App Files */ = {
+			isa = PBXGroup;
+			children = (
+				4411227784337DBB3AE28994 /* App.swift */,
+				3DE43359207FDF4A1841589C /* Site.swift */,
+				55032DBA76EEE5A02CD1289C /* JournalController.swift */,
+				28AAD1477D5182D66D4B03B3 /* Assets.xcassets */,
+				7B594B6DB375E1BF3F23CDD6 /* Info.plist */,
+				64EDA7777C9BDA561C52C1A1 /* InfoPlist.xcstrings */,
+			);
+			sourceTree = "<group>";
+			path = TimeT;
+		};
+		C025D2AE33754D4BFE4D335C /* Test Files */ = {
+			isa = PBXGroup;
+			children = (
+				4EAFE2774BAD49A472665788 /* JournalUITests.swift */,
+			);
+			sourceTree = "<group>";
+			path = TimeTUITests;
+		};
+		FE0A091FDBFB3E9C31B7A1BD /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AE5E0621E8D97FD96B3BBF63 /* TimeT.app */,
+				45AA63EE08112E18B85696EC /* TimeTUITests.xctest */,
+			);
+			sourceTree = "<group>";
+			name = Products;
+		};
+		BA1EBD6019C262C339181F0B /* TimeT Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2C229AD5B92EA35911E88EF7 /* App.swift in build */,
+				D2B33E5D720DBCF3A9449020 /* Site.swift in build */,
+				EDD9EC855E984FB012817AD2 /* JournalController.swift in build */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F3D6E5A2E424EAC32CBE1FAE /* TimeT Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EA1EA4BD2A80EF818689B9CB /* TimeT Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EC24FD49807B04DC08DBA925 /* Assets.xcassets in build */,
+				ED0C09FAF760112CA726DA8F /* InfoPlist.xcstrings in build */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		18D0130EF551185164639B66 /* TimeTUITests Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E5D2D7E0AAD1C70A6C2CCB97 /* JournalUITests.swift in build */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D888D272FCA38CA8BBDBDB87 /* TimeTUITests Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		18255A39DC028731C0F7141D /* TimeTUITests Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C206D478DD3F5D564768D136 /* Test proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F6F4DA8D93E88A08220E03B7 /* Project */;
+			proxyType = 1;
+			remoteGlobalIDString = ED68E2C5BEF88A681EB78DC4;
+			remoteInfo = TimeT;
+		};
+		F9E5D4A8F4F62B90A8ED6039 /* Test dependency */ = {
+			isa = PBXTargetDependency;
+			target = ED68E2C5BEF88A681EB78DC4 /* TimeT */;
+			targetProxy = C206D478DD3F5D564768D136 /* Test proxy */;
+		};
+		ED68E2C5BEF88A681EB78DC4 /* TimeT */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AED1397D93BF35BB050E9E44 /* TimeT configs */;
+			buildPhases = (
+				BA1EBD6019C262C339181F0B /* TimeT Sources */,
+				F3D6E5A2E424EAC32CBE1FAE /* TimeT Frameworks */,
+				EA1EA4BD2A80EF818689B9CB /* TimeT Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+			);
+			name = TimeT;
+			productName = TimeT;
+			productReference = AE5E0621E8D97FD96B3BBF63 /* TimeT.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A1DF269F4434DDB81C92030B /* TimeTUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0F8EA5410BF9FB7826B93DCE /* TimeTUITests configs */;
+			buildPhases = (
+				18D0130EF551185164639B66 /* TimeTUITests Sources */,
+				D888D272FCA38CA8BBDBDB87 /* TimeTUITests Frameworks */,
+				18255A39DC028731C0F7141D /* TimeTUITests Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+				F9E5D4A8F4F62B90A8ED6039 /* Test dependency */,
+			);
+			name = TimeTUITests;
+			productName = TimeTUITests;
+			productReference = 45AA63EE08112E18B85696EC /* TimeTUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		F6F4DA8D93E88A08220E03B7 /* Project */ = {
+			isa = PBXProject;
+			attributes = { LastSwiftUpdateCheck = 2650; LastUpgradeCheck = 2650; TargetAttributes = { A1DF269F4434DDB81C92030B = { TestTargetID = ED68E2C5BEF88A681EB78DC4; }; }; };
+			buildConfigurationList = AB271FF98378FD9A7626F0E2 /* Project configs */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base, "zh-Hans");
+			mainGroup = C649629229F6187C3D12CE69 /* Main Group */;
+			productRefGroup = FE0A091FDBFB3E9C31B7A1BD /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				ED68E2C5BEF88A681EB78DC4 /* TimeT */,
+				A1DF269F4434DDB81C92030B /* TimeTUITests */,
+			);
+		};
+		40609A412964FFB79DAE9C3A /* Project Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SWIFT_VERSION = 5.0;
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+			};
+			name = Debug;
+		};
+		24B7DFA423B1C8A2130AE03E /* Project Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SWIFT_VERSION = 5.0;
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			};
+			name = Release;
+		};
+		AB271FF98378FD9A7626F0E2 /* Project configs */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				40609A412964FFB79DAE9C3A /* Project Debug */,
+				24B7DFA423B1C8A2130AE03E /* Project Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		8D87FEA8D4E85C1EDAA812BA /* TimeT Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_BUNDLE_IDENTIFIER = win.trackinbal.timet;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SUPPORTS_MACCATALYST = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = TimeT/Info.plist;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			};
+			name = Debug;
+		};
+		46AC6C8FF087F58BE40E6692 /* TimeT Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_BUNDLE_IDENTIFIER = win.trackinbal.timet;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SUPPORTS_MACCATALYST = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = TimeT/Info.plist;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			};
+			name = Release;
+		};
+		AED1397D93BF35BB050E9E44 /* TimeT configs */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8D87FEA8D4E85C1EDAA812BA /* TimeT Debug */,
+				46AC6C8FF087F58BE40E6692 /* TimeT Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E70ABAAD9B2D20C62521FE54 /* TimeTUITests Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_BUNDLE_IDENTIFIER = win.trackinbal.timet.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SUPPORTS_MACCATALYST = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				TEST_TARGET_NAME = TimeT;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+			};
+			name = Debug;
+		};
+		738AA5F07820325B52FBE9FE /* TimeTUITests Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_BUNDLE_IDENTIFIER = win.trackinbal.timet.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SUPPORTS_MACCATALYST = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				TEST_TARGET_NAME = TimeT;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+			};
+			name = Release;
+		};
+		0F8EA5410BF9FB7826B93DCE /* TimeTUITests configs */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E70ABAAD9B2D20C62521FE54 /* TimeTUITests Debug */,
+				738AA5F07820325B52FBE9FE /* TimeTUITests Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = F6F4DA8D93E88A08220E03B7 /* Project */;
+}

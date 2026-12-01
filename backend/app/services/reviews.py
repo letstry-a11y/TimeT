@@ -6,12 +6,15 @@ from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import select
+from sqlalchemy import func, select, union_all
 
 from app.models.goal import Goal, GoalStatus, GoalType
 from app.models.deliverable import Deliverable
-from app.models.journal import GoalReward
+from app.models.journal import DailyActivity, GoalReward
+from app.models.knowledge import KnowledgeNode, KnowledgeSource
 from app.models.task import Task, TaskStatus
+from app.models.time_log import TimeLog
+from app.services.knowledge import confirmed_source_conditions
 from app.services.journal import (
     DAY, actual_intervals, availability_start, entries_between, local_day, midnight_utc,
     minutes, overlap_minutes, period_window, union,
@@ -47,6 +50,40 @@ def trend(kind, start, end, days):
         key = bucket(day)
         values[key] = values.get(key, 0) + days.get(day, 0)
     return [{"date": key, "minutes": round(value, 2)} for key, value in values.items()]
+
+
+async def period_knowledge(db, user_id, lower, upper, evaluated_at):
+    """Count knowledge by registration day and cited work separately by original start day."""
+    registered = (
+        KnowledgeNode.user_id == user_id, KnowledgeNode.kind.in_(("book", "insight")),
+        KnowledgeNode.created_at >= lower, KnowledgeNode.created_at < upper,
+    )
+    totals = dict((await db.execute(select(KnowledgeNode.kind, func.count())
+                  .where(*registered).group_by(KnowledgeNode.kind))).all())
+    # Start with actual records in the date window and test the reverse citation
+    # index. This counts one source even when it is cited by several insights.
+    counts = []
+    for source_type, model in (("timelog", TimeLog), ("activity", DailyActivity)):
+        cited = select(KnowledgeSource.node_id).join(KnowledgeNode, KnowledgeNode.id == KnowledgeSource.node_id).where(
+            KnowledgeSource.source_type == source_type, KnowledgeSource.source_id == model.id,
+            KnowledgeNode.user_id == user_id, KnowledgeSource.created_at <= evaluated_at,
+        ).exists()
+        statement = select(func.count().label("n")).select_from(model).where(
+            model.start_time >= lower, model.start_time < upper, *confirmed_source_conditions(model, user_id, evaluated_at), cited,
+        )
+        counts.append(statement)
+    linked_sources = await db.scalar(select(func.sum(union_all(*counts).subquery().c.n)))
+    if not totals and not linked_sources:
+        return None
+    limit = 20
+    items = []
+    if totals:
+        rows = await db.execute(select(KnowledgeNode.id, KnowledgeNode.kind, KnowledgeNode.title, KnowledgeNode.created_at)
+            .where(*registered).order_by(KnowledgeNode.created_at.desc(), KnowledgeNode.id).limit(limit))
+        items = [{"id": str(node_id), "kind": kind, "title": title, "registered_day": local_day(stamp)}
+                 for node_id, kind, title, stamp in rows]
+    return {"books": totals.get("book", 0), "insights": totals.get("insight", 0),
+            "linked_sources": linked_sources, "item_limit": limit, "items": items}
 
 
 async def quarter_goals(db, user_id, start, end):
@@ -159,6 +196,10 @@ async def build_review(db, user_id, kind, anchor, now=None):
     if outcomes:
         # Empty historical reports keep their existing archive fingerprints.
         data["deliverables"] = outcomes
+    knowledge = await period_knowledge(db, user_id, lower, upper, now)
+    if knowledge is not None:
+        # Preserve historical fingerprints when no knowledge facts fall in this period.
+        data["knowledge"] = knowledge
     # Include the actual inputs to each suggestion in the snapshot. Clients can
     # render both languages from the same immutable, explainable facts.
     steps = []

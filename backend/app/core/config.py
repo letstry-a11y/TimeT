@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     DEBUG: bool = False
     API_V1_PREFIX: str = "/api/v1"
 
+    SPEECH_SERVICE_URL: str = ""
+
     # Database
     DATABASE_URL: str
     DATABASE_URL_SYNC: str = ""

@@ -1,37 +1,46 @@
-version: '3.8'
-
-# Simplified Docker Compose for local testing
-# Usage: docker-compose -f docker-compose.test.yml up --build
-
+# Disposable end-to-end environment. Run with test/run-conversation.sh.
 services:
-  # Backend API with SQLite
   backend:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.backend
-    ports:
-      - "8000:8000"
+    image: ${QA_BACKEND_IMAGE:-timet-acceptance-backend:local}
+    build: {context: ., dockerfile: docker/Dockerfile.backend}
     environment:
-      - DATABASE_URL=sqlite+aiosqlite:///./data/timetracker.db
-      - SECRET_KEY=dev-secret-key-for-testing
-      - DEBUG=True
-      - CORS_ORIGINS=["http://localhost:3000","http://localhost"]
-    volumes:
-      - backend_data:/app/data
-    restart: unless-stopped
-
-  # Frontend
+      APP_NAME: TimeTracker isolated acceptance
+      DATABASE_URL: sqlite+aiosqlite:////tmp/acceptance.db
+      SECRET_KEY: ${TIMET_QA_SIGNING_KEY:?Use test/run-conversation.sh to generate an isolated key}
+      SPEECH_SERVICE_URL: ${TIMET_QA_SPEECH_URL:-}
+    user: "1000:1000"
+    read_only: true
+    tmpfs: ["/tmp:mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [private]
   frontend:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.frontend
-    ports:
-      - "3000:3000"
-    environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
+    image: ${QA_WEB_IMAGE:-timet-acceptance-nginx:local}
+    build: {context: ., dockerfile: docker/Dockerfile.frontend}
+    ports: ["127.0.0.1:${TIMET_QA_PORT:-18086}:80"]
+    networks: [private, edge]
     depends_on:
-      - backend
-    restart: unless-stopped
-
+      backend: {condition: service_healthy}
+  dictation:
+    profiles: [voice]
+    image: timet-whisper:1.9.5
+    build: {context: ., dockerfile: docker/Dockerfile.speech}
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [private]
+    volumes: [dictation_models:/models:ro]
+    logging: {driver: none}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+networks:
+  private: {internal: true}
+  edge: {}
 volumes:
-  backend_data:
+  dictation_models:
+    name: timetracker_voice_models
+    external: true

@@ -22,6 +22,19 @@
 | `stop_timer(note="")` | 停止当前计时并记录时长 |
 | `add_manual_log(goal_id, start_time, end_time, note="")` | 事后补录，时间为北京时间 `YYYY-MM-DD HH:MM` |
 | `get_weekly_report()` | 本周汇总 |
+| `search_knowledge` | 按关键词、书籍状态、主题、收件箱或原始记录查询；结果含条目 ID、版本和下一页起点 |
+| `read_knowledge` | 查看正文和分页来源；日期时间按北京时区显示 |
+| `find_knowledge_sources` / `read_knowledge_source` | 选择日期查找可写心得的实际记录，或按 ID 查看一笔原始记录。默认显示近 7 个北京日尚无知识关联的记录 |
+| `write_knowledge` | 创建主题、书籍或心得，或按版本修改条目及归档状态 |
+| `link_knowledge_source` | 把一笔已完成的时间或生活记录关联到条目，同一来源可支持多条心得 |
+| `unlink_knowledge_source` | 按当前版本解除误关联，保留原始时间记录和知识正文 |
+| `send_conversation_message` | 从站外进入网页同一会话，读取保存、答复或待澄清的回执 |
+
+回顾某个技术目标时，给 `search_knowledge` 传入 `goal_id`。季度目标返回由该目标已完成时间记录直接引用的条目，同一本书有多次阅读也只列一次。年度目标覆盖该年明确挂在它下面的季度目标。历史归档目标仍可查阅。原始记录详情中的 `goal_id`、`goal_title`、`year` 和 `quarter` 表明这笔时间对应的目标；生活记录的这些字段为空。
+
+创建条目时生成一个 UUID，传入 `expected_version=0` 和含 `kind`、`title` 的 `fields`。更新已有条目时，传入读取到的版本和本次修改的字段。发生网络超时后，使用原 ID 和相同参数重试；收到 409 时重新读取版本。会话消息也使用固定的 `client_message_id`。书籍状态由用户确认，可选 `to_read`、`reading`、`finished`。
+
+例如用户说“上次设计评审学到要提前核对验收条件”，先确认对应的实际记录，再写入心得并用 `link_knowledge_source` 关联原始记录。原记录的时长仍归入当时的目标。
 
 所有对外的时间都是**北京时间（UTC+8）**，与后端存储的 UTC 转换在本层完成。
 
@@ -38,6 +51,8 @@ export TIMETRACKER_API_URL=http://localhost:8080/api/v1   # 公网部署换成�
 export HERMES_API_KEY=<与后端 .env 中一致的密钥>
 python server.py
 ```
+
+协议回归可在 MCP 环境运行 `TIMETRACKER_TEST_BACKEND_PYTHON=/path/to/backend/venv/bin/python python test_knowledge_tools.py`。该测试启动随机本机端口上的 FastAPI 和真正的 MCP stdio 进程，使用自动清理的临时 SQLite 库及合成账号。后端环境按 `backend/requirements.txt` 安装依赖。MCP 使用保留 FastMCP 接口的 1.x 版本。
 
 ## 注册到 Claude / hermes
 

@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.core.security import decode_token
 from app.crud import user as user_crud
 from app.models.user import User
+from app.services.changes import authenticated
 
 # auto_error=False so a missing token/key doesn't 401 on its own — we decide
 # below which credential to accept (either a JWT or the hermes API key).
@@ -52,6 +53,7 @@ async def get_current_user(
     if api_key:
         user = await _user_from_api_key(db, api_key)
         if user is not None:
+            authenticated(user.id)
             return user
 
     # 2) Normal access: validate the JWT bearer token (frontend path, unchanged).
@@ -83,6 +85,7 @@ async def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Inactive user",
         )
+    authenticated(user.id)
     return user
 
 

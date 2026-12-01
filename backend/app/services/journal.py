@@ -53,6 +53,8 @@ class Entry:
     end_time: datetime | None
     state: str
     is_plan: bool
+    original_start_time: datetime | None = None
+    original_end_time: datetime | None = None
 
 
 async def entries_between(db: AsyncSession, user_id: UUID, start: datetime, end: datetime) -> list[Entry]:
@@ -73,7 +75,7 @@ async def entries_between(db: AsyncSession, user_id: UUID, start: datetime, end:
         elif is_plan and log.status != TimeLogStatus.COMPLETED:
             state = "skipped" if log.status == TimeLogStatus.NOT_COMPLETED else "planned"
         entries.append(Entry(log.id, log.goal_id, title or "", "goal", log.note or "",
-                             log.start_time, log.end_time, state, is_plan))
+                             log.start_time, log.end_time, state, is_plan, log.original_start_time, log.original_end_time))
     daily = await db.scalars(select(DailyActivity).where(
         DailyActivity.user_id == user_id, DailyActivity.start_time < end, DailyActivity.end_time > start
     ))

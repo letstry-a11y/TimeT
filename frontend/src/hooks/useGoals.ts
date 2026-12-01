@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { goalApi } from "@/lib/api";
+import { useTimeTrackerChanges } from "@/lib/useTimeTrackerChanges";
 import { Goal, GoalCreate } from "@/types";
 import { getTranslation, useLanguageStore } from "@/i18n";
 import toast from "react-hot-toast";
@@ -21,19 +22,23 @@ export function useGoals(filters?: GoalFilters) {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const currentRequest = useRef(0);
   const { vision_id, goal_type, year, quarter, parent_id, include_archived } = filters || {};
 
-  const fetchGoals = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+  const fetchGoals = useCallback(async (background = false) => {
+    const id = ++currentRequest.current;
+    if (!background) { setIsLoading(true); setError(null); }
     try {
       const data = await goalApi.list({ vision_id, goal_type, year, quarter, parent_id, include_archived });
+      if (id !== currentRequest.current) return;
       setGoals(data);
+      setError(null);
     } catch (err: any) {
+      if (id !== currentRequest.current || background) return;
       setError(err.message);
       toast.error(t('goals.loadFailed'));
     } finally {
-      setIsLoading(false);
+      if (id === currentRequest.current) setIsLoading(false);
     }
   }, [vision_id, goal_type, year, quarter, parent_id, include_archived]);
 
@@ -72,8 +77,11 @@ export function useGoals(filters?: GoalFilters) {
     }
   };
 
+  useTimeTrackerChanges(["goals"], () => { void fetchGoals(true); });
   useEffect(() => {
+    const counter = currentRequest;
     fetchGoals();
+    return () => { counter.current++; };
   }, [fetchGoals]);
 
   return {

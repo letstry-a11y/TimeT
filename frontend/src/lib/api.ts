@@ -1,5 +1,5 @@
-import { loginLink } from "./loginReturn";
 import axios from "axios";
+
 import toast from "react-hot-toast";
 import { useAuthStore } from "@/store/auth";
 import {
@@ -20,6 +20,12 @@ import {
   PeriodReport,
 } from "@/types";
 
+declare module "axios" {
+  interface InternalAxiosRequestConfig {
+    _sessionRevision?: number;
+  }
+}
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 const api = axios.create({
@@ -32,7 +38,11 @@ const api = axios.create({
 // Request interceptor to add auth token
 api.interceptors.request.use(
   (config) => {
-    const token = useAuthStore.getState().accessToken;
+    const { accessToken: token, sessionRevision } = useAuthStore.getState();
+    if (config._sessionRevision !== undefined && config._sessionRevision !== sessionRevision) {
+      throw new Error("Session changed");
+    }
+    config._sessionRevision = sessionRevision;
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -41,9 +51,31 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor to handle token refresh
+// Coordinate concurrent requests after a session expires.
+let refreshing: { token: string; request: Promise<void> } | null = null;
+
+function refreshSession(token: string): Promise<void> {
+  if (refreshing?.token === token) return refreshing.request;
+  const request = axios.post<Token>(`${API_BASE_URL}/api/v1/auth/refresh`, { refresh_token: token })
+    .then(({ data }) => {
+      if (useAuthStore.getState().refreshToken !== token) throw new Error("Session changed");
+      useAuthStore.getState().setTokens(data.access_token, data.refresh_token);
+    }).catch((error) => {
+      if (useAuthStore.getState().refreshToken === token && [401, 403].includes(error.response?.status)) {
+        useAuthStore.getState().logout();
+      }
+      throw error;
+    }).finally(() => {
+      if (refreshing?.token === token) refreshing = null;
+    });
+  refreshing = { token, request };
+  return request;
+}
 api.interceptors.response.use(
   (response) => {
+    if (response.config._sessionRevision !== useAuthStore.getState().sessionRevision) {
+      throw new axios.CanceledError("Session changed");
+    }
     if (Array.isArray(response.data?.warnings)) {
       response.data.warnings.forEach((warning: string) => toast(warning, { duration: 8000, icon: "⚠️" }));
     }
@@ -52,28 +84,18 @@ api.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    if (error.response?.status === 401 && originalRequest.url !== "/api/v1/auth/login" && !originalRequest._retry) {
+    if (originalRequest && error.response?.status === 401 && !originalRequest.url.startsWith("/api/v1/auth/") && !originalRequest._retry) {
+      const { accessToken, refreshToken, logout, sessionRevision } = useAuthStore.getState();
+      // Never replay an earlier account's write against the next login.
+      if (!accessToken || originalRequest._sessionRevision !== sessionRevision) throw error;
       originalRequest._retry = true;
-
-      const refreshToken = useAuthStore.getState().refreshToken;
-      if (refreshToken) {
-        try {
-          const response = await axios.post(`${API_BASE_URL}/api/v1/auth/refresh`, {
-            refresh_token: refreshToken,
-          });
-          const { access_token, refresh_token } = response.data;
-          useAuthStore.getState().setTokens(access_token, refresh_token);
-          originalRequest.headers.Authorization = `Bearer ${access_token}`;
-          return api(originalRequest);
-        } catch (refreshError) {
-          useAuthStore.getState().logout();
-          window.location.replace(loginLink());
-          return Promise.reject(refreshError);
-        }
-      } else {
-        useAuthStore.getState().logout();
-        window.location.replace(loginLink());
+      if (originalRequest.headers.Authorization !== `Bearer ${accessToken}`) return api(originalRequest);
+      if (!refreshToken) {
+        logout();
+        throw error;
       }
+      await refreshSession(refreshToken);
+      return api(originalRequest);
     }
 
     return Promise.reject(error);

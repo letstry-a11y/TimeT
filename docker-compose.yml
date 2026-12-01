@@ -6,6 +6,7 @@ version: '3.8'
 services:
   # Nginx: 托管前端静态文件 + 反向代理后端 API
   nginx:
+    image: ${TIMET_WEB_IMAGE:-timet-nginx:latest}
     build:
       context: .
       dockerfile: docker/Dockerfile.frontend
@@ -21,6 +22,7 @@ services:
 
   # Backend API (FastAPI + SQLite)
   backend:
+    image: ${TIMET_BACKEND_IMAGE:-timet-backend:latest}
     build:
       context: .
       dockerfile: docker/Dockerfile.backend

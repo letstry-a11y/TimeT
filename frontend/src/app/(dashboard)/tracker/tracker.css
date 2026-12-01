@@ -178,7 +178,7 @@
 .tracker-page :is(.tracker-fields, .journal-form) :is(input, select) {
   border-color: var(--border);
   color: var(--ink);
-  background: #10202e;
+  background: var(--field);
 }
 .tracker-list li[aria-current="true"] {
   border-radius: 8px;
@@ -190,6 +190,6 @@
   background: #98a9b4;
 }
 .tracker-list .tracker-delete:hover {
-  background: #58383e;
-  color: #ffd4cd;
+  background: var(--rose-paper);
+  color: var(--caution);
 }

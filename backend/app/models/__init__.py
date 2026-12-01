@@ -4,6 +4,8 @@ from app.models.goal import Goal, GoalType, GoalStatus
 from app.models.task import Task, TaskStatus, TaskPriority
 from app.models.time_log import TimeLog, TimeLogType
 from app.models.journal import DailyActivity, GoalReward, JournalAvailability, ReviewSnapshot
+from app.models.conversation import ConversationMessage
+from app.models.knowledge import KnowledgeNode, KnowledgeSource
 
 __all__ = [
     "User",
@@ -20,6 +22,9 @@ __all__ = [
     "GoalReward",
     "JournalAvailability",
     "ReviewSnapshot",
+    "ConversationMessage",
+    "KnowledgeNode",
+    "KnowledgeSource",
 ]
 
 from app.models.deliverable import Deliverable, DeliverableChange, HabitCadence

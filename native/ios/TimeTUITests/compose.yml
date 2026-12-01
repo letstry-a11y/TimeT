@@ -1,0 +1,27 @@
+services:
+  backend:
+    build:
+      context: ../../..
+      dockerfile: docker/Dockerfile.backend
+    environment:
+      APP_NAME: TimeTracker isolated acceptance
+      DATABASE_URL: sqlite+aiosqlite:////tmp/ios-acceptance.db
+      SECRET_KEY: ${TIMET_SIM_KEY:?a temporary test key is required}
+    read_only: true
+    user: "1000:1000"
+    tmpfs: ["/tmp:mode=1777"]
+    cap_drop: [ALL]
+    networks: [private]
+  web:
+    build:
+      context: ../../..
+      dockerfile: docker/Dockerfile.frontend
+    ports: ["127.0.0.1:18086:80"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [private, edge]
+networks:
+  private:
+    internal: true
+  edge: {}

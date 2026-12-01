@@ -2,23 +2,28 @@
 import json
 import os
 import subprocess
+import shutil
 import urllib.error
 import urllib.parse
 import urllib.request
 
 
 # Static program: credentials remain in the container and never cross stdout.
-RPC = '''import json,os,sys,urllib.request,urllib.error
+RPC = '''import json,os,sys,shutil,urllib.request,urllib.error
 p=json.load(sys.stdin)
 key=os.environ.get("HERMES_API_KEY")
 if not key: raise SystemExit("HERMES_API_KEY unavailable")
 req=urllib.request.Request("http://127.0.0.1:8000/api/v1/"+p["path"],method=p["method"],headers={"X-API-Key":key,"Content-Type":"application/json"},data=json.dumps(p["body"]).encode() if p["body"] is not None else None)
 try:
  with urllib.request.urlopen(req,timeout=20) as r:
-  raw=r.read()
-  print(raw.decode() if raw else "null")
+  if p.get("markdown"):
+   if r.headers.get_content_type() != "text/markdown": raise SystemExit("Expected Markdown")
+   shutil.copyfileobj(r,sys.stdout.buffer)
+  else:
+   raw=r.read()
+   print(raw.decode() if raw else "null")
 except urllib.error.HTTPError as e:
- print(json.dumps({"http_error":e.code,"detail":e.read().decode()}));sys.exit(1)
+ print(json.dumps({"http_error":e.code,"detail":e.read().decode()}),file=sys.stderr if p.get("markdown") else sys.stdout);sys.exit(1)
 '''
 
 
@@ -58,6 +63,24 @@ class Client:
                 return json.loads(raw) if raw else None
         except urllib.error.HTTPError as exc:
             raise ApiError(exc.code, exc.read().decode()) from None
+
+    def download_markdown(self, path, destination):
+        """Stream a private export to the caller's temporary file without displaying it."""
+        if self.container:
+            command = json.dumps(dict(path=path, method='GET', body=None, markdown=True)).encode()
+            result = subprocess.run(['docker', 'exec', '-i', 'timetracker_backend', 'python', '-c', RPC],
+                                    input=command, stdout=destination, stderr=subprocess.PIPE, timeout=120)
+            if result.returncode:
+                raise RuntimeError(result.stderr.decode().strip() or 'Container export failed')
+            return
+        key = os.environ.get('HERMES_API_KEY')
+        if not key:
+            raise ValueError('Set HERMES_API_KEY or use --container')
+        request = urllib.request.Request(self.base + '/' + path, headers={'X-API-Key': key, 'Accept': 'text/markdown'})
+        with urllib.request.urlopen(request, timeout=90) as response:
+            if response.headers.get_content_type() != 'text/markdown':
+                raise RuntimeError('Expected a Markdown document')
+            shutil.copyfileobj(response, destination)
 
     def list(self, path, **params):
         result, seen = [], set()

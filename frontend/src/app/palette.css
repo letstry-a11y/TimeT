@@ -1,0 +1,67 @@
+/* All journal views follow the device appearance, including the conversation composer. */
+:root {
+  color-scheme: light;
+  --ink: #23342c;
+  --muted: #52635a;
+  --green: #225841;
+  --green-strong: #174834;
+  --on-accent: #fff;
+  --border: #c7d3c8;
+  --wash: #f8f8f2;
+  --paper: #fffffb;
+  --mint: #e2eee2;
+  --amber: #76511c;
+  --field: #fff;
+  --highlight: #edf3e9;
+  --sidebar: #f6f7f0;
+  --brand: #285e48;
+  --subtle: #e7ede5;
+  --selected: #cedfd1;
+  --gridline: #b7c8bd;
+  --warm-paper: #f5eee2;
+  --warm-line: #d9c8ac;
+  --caution: #8b382b;
+  --blue-paper: #e4eff7;
+  --blue-ink: #275a78;
+  --rose-paper: #f7e7e6;
+  --violet-paper: #eee9f5;
+  --violet-ink: #664683;
+  --soft-ink: #41554a;
+  --accent-button: #26614b;
+  --accent-button-hover: #20513f;
+  --backdrop: var(--wash);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ink: #edf5fc;
+    --muted: #a8bbca;
+    --green: #75d9e3;
+    --green-strong: #a4edf1;
+    --on-accent: #10202e;
+    --border: #34495d;
+    --wash: #0b1420;
+    --paper: #162535;
+    --mint: #223f50;
+    --amber: #f3c985;
+    --field: #10202e;
+    --highlight: #192f40;
+    --sidebar: #101d2a;
+    --brand: #245a6b;
+    --subtle: #24394a;
+    --selected: #3b586a;
+    --gridline: #4a6276;
+    --warm-paper: #302d29;
+    --warm-line: #554a3a;
+    --caution: #ffb4ae;
+    --blue-paper: #223f5c;
+    --blue-ink: #a8d6ff;
+    --rose-paper: #472e37;
+    --violet-paper: #353047;
+    --violet-ink: #cfb9f3;
+    --soft-ink: #ccdae4;
+    --accent-button: #246573;
+    --accent-button-hover: #2c7481;
+    --backdrop: radial-gradient(ellipse at 85% 0%, #18384b 0, transparent min(62vw, 620px)), var(--wash);
+  }
+}

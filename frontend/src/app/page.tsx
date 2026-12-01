@@ -17,9 +17,9 @@ export default function Home() {
     setLoading(false);
     // Check accessToken instead of isAuthenticated since isAuthenticated is not persisted
     if (accessToken) {
-      router.push("/dashboard");
+      router.replace("/conversation");
     } else {
-      router.push("/login");
+      router.replace("/login");
     }
   }, [hasHydrated, accessToken, router, setLoading]);
 

@@ -4,7 +4,7 @@ from typing import List, Optional
 from fastapi import HTTPException
 from sqlalchemy import select, and_, func
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.models.time_log import TimeLog, TimeLogType, TimeLogStatus
+from app.models.time_log import PlanOrigin, TimeLog, TimeLogType, TimeLogStatus
 from app.schemas.timelog import TimeLogManual, TimeLogUpdate, TimeLogPlanned
 
 
@@ -160,10 +160,22 @@ async def create_planned(
         tags=timelog_in.tags,
         is_running=False,
     )
+    timelog.plan_origin = PlanOrigin(start_time=timelog.start_time, end_time=timelog.end_time)
     db.add(timelog)
     await db.commit()
     await db.refresh(timelog)
     return timelog
+
+
+def preserve_plan_origin(timelog: TimeLog):
+    if timelog.log_type != TimeLogType.PLANNED or timelog.plan_origin is not None:
+        return
+    if (timelog.status in (None, TimeLogStatus.PENDING) and timelog.start_time and
+            timelog.end_time and timelog.start_time < timelog.end_time):
+        timelog.plan_origin = PlanOrigin(start_time=timelog.start_time, end_time=timelog.end_time)
+    else:
+        # Reopening a historical completion must never turn its actuals into an original plan.
+        timelog.plan_origin = PlanOrigin()
 
 
 async def update_status(
@@ -172,6 +184,7 @@ async def update_status(
     status: TimeLogStatus,
 ) -> TimeLog:
     """Update the status of a planned task."""
+    preserve_plan_origin(timelog)
     timelog.status = status
     await db.commit()
     await db.refresh(timelog)
@@ -205,6 +218,7 @@ async def update_timelog(
     if "start_time" in update_data or "end_time" in update_data or "duration_minutes" in update_data:
         update_data["duration_minutes"] = minutes
 
+    preserve_plan_origin(timelog)
     for field, value in update_data.items():
         setattr(timelog, field, value)
 

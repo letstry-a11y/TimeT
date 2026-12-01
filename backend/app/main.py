@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.v1.router import api_router
 from app.db.session import init_db, AsyncSessionLocal
+from app.services.changes import ChangeMiddleware
 
 
 async def fix_inconsistent_goal_statuses():
@@ -41,6 +42,7 @@ app = FastAPI(
 )
 
 # CORS middleware
+app.add_middleware(ChangeMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,

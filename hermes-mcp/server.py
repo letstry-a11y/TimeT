@@ -15,17 +15,24 @@ conversion to/from the UTC the backend stores happens here.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta, timezone
+import logging
+from datetime import date, datetime, timedelta, timezone
+from typing import Literal
+from uuid import UUID
 
 import httpx
 from mcp.server.fastmcp import FastMCP
 
 API_URL = os.environ.get("TIMETRACKER_API_URL", "http://localhost:8080/api/v1").rstrip("/")
 API_KEY = os.environ.get("HERMES_API_KEY", "")
+PUBLIC_SITE = "https://time.trackinbal.win"
 
 BEIJING = timezone(timedelta(hours=8))
 
 mcp = FastMCP("timetracker")
+# HTTPX logs full URLs (including the user's search words) at INFO when FastMCP
+# configures the root logger. Keep the transport's diagnostic output to errors.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 def _client() -> httpx.Client:
@@ -175,6 +182,157 @@ def get_weekly_report() -> dict:
         r = c.get("/reports/weekly", params={"tz_offset": 480})
         r.raise_for_status()
         return r.json()
+
+
+def _knowledge_result(response: httpx.Response):
+    if response.is_error:
+        detail = response.json().get("detail") if response.headers.get("content-type", "").startswith("application/json") else None
+        if isinstance(detail, str):
+            raise ValueError(f"TimeTracker {response.status_code}: {detail}")
+        response.raise_for_status()
+    return response.json()
+
+
+def _page(skip, limit):
+    if skip < 0 or not 1 <= limit <= 50:
+        raise ValueError("Use skip >= 0 and limit between 1 and 50")
+    return {"skip": skip, "limit": limit + 1}
+
+
+def _node_header(node):
+    return {key: node[key] for key in (
+        "id", "kind", "title", "parent_id", "author", "book_status", "source_count", "archived", "version",
+    )}
+
+
+def _local_source(row):
+    result = {**row, "start_time": _utc_iso_to_beijing(row["start_time"]), "end_time": _utc_iso_to_beijing(row["end_time"])}
+    if row["available"]:
+        page, anchor = ("tracker", "log") if row["source_type"] == "timelog" else ("dashboard", "entry")
+        result["web_url"] = f"{PUBLIC_SITE}/{page}?day={row['day']}#{anchor}-{row['source_id']}"
+    return result
+
+
+@mcp.tool()
+def search_knowledge(q: str = "", kind: Literal["topic", "book", "insight"] | None = None,
+                     parent_id: UUID | None = None, book_status: Literal["to_read", "reading", "finished"] | None = None,
+                     inbox: bool = False, roots_only: bool = False, archived: Literal["active", "archived", "all"] = "active",
+                     source_type: Literal["timelog", "activity"] | None = None, source_id: UUID | None = None,
+                     skip: int = 0, limit: int = 20, goal_id: UUID | None = None) -> dict:
+    """Search personal books, topics, and insights. Returns short headers and next_skip (null at the end).
+
+    Use parent_id for direct children; inbox for unfiled books and insights. To find knowledge citing an
+    activity, supply both source_type and source_id. Use goal_id to find knowledge citing completed time spent
+    on that quarterly goal or on the same-year quarterly children of a yearly goal. Archived goals are valid.
+    """
+    if (source_type is None) != (source_id is None):
+        raise ValueError("Supply both source_type and source_id")
+    params = {"q": q, "kind": kind, "parent_id": parent_id, "book_status": book_status, "inbox": inbox, "roots_only": roots_only,
+              "archived": archived, "source_type": source_type, "source_id": source_id, "goal_id": goal_id,
+              "view": "summary", **_page(skip, limit)}
+    with _client() as c:
+        rows = _knowledge_result(c.get("/knowledge/nodes", params={k: v for k, v in params.items() if v is not None}))
+    return {"items": [_node_header(n) for n in rows[:limit]], "next_skip": skip + limit if len(rows) > limit else None}
+
+
+@mcp.tool()
+def read_knowledge(node_id: UUID, source_skip: int = 0, source_limit: int = 20) -> dict:
+    """Read the full node and a page of source records. Source times and node dates are in Beijing time.
+
+    Deleted or unconfirmed sources have available=false and contain no original time or text.
+    """
+    path = f"/knowledge/nodes/{node_id}"
+    with _client() as c:
+        node = _knowledge_result(c.get(path))
+        links = _knowledge_result(c.get(path + "/sources", params=_page(source_skip, source_limit)))
+    for key in ("created_at", "updated_at"):
+        node[key] = _utc_iso_to_beijing(node[key])
+    node["web_url"] = f"{PUBLIC_SITE}/knowledge?node={node_id}"
+    return {"node": node, "sources": [_local_source(link) for link in links[:source_limit]],
+            "next_source_skip": source_skip + source_limit if len(links) > source_limit else None}
+
+
+@mcp.tool()
+def find_knowledge_sources(from_day: date | None = None, to_day: date | None = None, unlinked: bool = True,
+                           source_type: Literal["timelog", "activity"] | None = None, skip: int = 0, limit: int = 10) -> dict:
+    """Offer actual records for a user-requested reflection. Default: uncited records from the last 7 Beijing days.
+
+    Date windows cover up to 31 calendar days. Return up to 30 records; wait for the user to select a source.
+    """
+    if limit > 30:
+        raise ValueError("Select a page of at most 30 candidates")
+    params = {"from_day": from_day, "to_day": to_day, "unlinked": unlinked, "source_type": source_type, **_page(skip, limit)}
+    with _client() as c:
+        rows = _knowledge_result(c.get("/knowledge/sources", params={k: str(v) for k, v in params.items() if v is not None}))
+    return {"items": [_local_source(row) for row in rows[:limit]], "next_skip": skip + limit if len(rows) > limit else None}
+
+
+@mcp.tool()
+def read_knowledge_source(source_type: Literal["timelog", "activity"], source_id: UUID) -> dict:
+    """Read a single owned, completed original by ID, with its Beijing time range and website link."""
+    with _client() as c:
+        return _local_source(_knowledge_result(c.get(f"/knowledge/sources/{source_type}/{source_id}")))
+
+
+@mcp.tool()
+def write_knowledge(node_id: UUID, expected_version: int, fields: dict) -> dict:
+    """Create or edit a node. Generate ONE UUID for a new item, expected_version=0, fields={kind,title,...}.
+
+    Fields: kind (topic/book/insight), title, body, parent_id (null = unfile), author and book_status
+    (to_read/reading/finished, books only), archived, and optional source_type + source_id. Editing requires
+    the version from read_knowledge. Send only changed fields. Reuse the exact ID, version and fields after
+    a lost response. On a version conflict, reread. Save only what the user supplied or confirmed.
+    """
+    if expected_version < 0 or {"expected_version", "version"} & fields.keys():
+        raise ValueError("Supply the nonnegative version only in expected_version")
+    with _client() as c:
+        node = _knowledge_result(c.put(f"/knowledge/nodes/{node_id}", json={**fields, "expected_version": expected_version}))
+    return _node_header(node)
+
+
+@mcp.tool()
+def link_knowledge_source(node_id: UUID, source_type: Literal["timelog", "activity"], source_id: UUID,
+                          expected_version: int | None = None) -> dict:
+    """Link a completed record. Supply the current version to prevent a delayed retry from undoing a correction."""
+    with _client() as c:
+        params = {"expected_version": expected_version} if expected_version is not None else {}
+        node = _knowledge_result(c.put(f"/knowledge/nodes/{node_id}/sources/{source_type}/{source_id}", params=params))
+    return _node_header(node)
+
+
+@mcp.tool()
+def unlink_knowledge_source(node_id: UUID, source_type: Literal["timelog", "activity"], source_id: UUID,
+                            expected_version: int) -> dict:
+    """Correct a mistaken citation using its exact IDs and current node version. Preserve original time and text.
+
+    An already absent link is a successful no-op. If reattached later, editing requires the new version.
+    """
+    with _client() as c:
+        node = _knowledge_result(c.delete(f"/knowledge/nodes/{node_id}/sources/{source_type}/{source_id}",
+                                          params={"expected_version": expected_version}))
+    return _node_header(node)
+
+
+@mcp.tool()
+def send_conversation_message(client_message_id: UUID, text: str, context_node_id: UUID | None = None,
+                              context_source_type: Literal["timelog", "activity"] | None = None,
+                              context_source_id: UUID | None = None) -> dict:
+    """Send one user instruction through the same conversation as the site. Reuse its UUID on network retry.
+
+    Read reply.status: saved confirms a write, answer returns information, clarify requires a user answer.
+    Optional context opens a specific knowledge node or a confirmed record. No duplicate message on retry.
+    """
+    if (context_source_type is None) != (context_source_id is None):
+        raise ValueError("Supply both context_source_type and context_source_id")
+    fields = {"client_message_id": str(client_message_id), "text": text, "context_node_id": context_node_id,
+              "context_source_type": context_source_type, "context_source_id": context_source_id}
+    with _client() as c:
+        receipt = _knowledge_result(c.post("/conversation/messages", json={k: str(v) for k, v in fields.items() if v is not None}))
+    receipt["created_at"] = _utc_iso_to_beijing(receipt["created_at"])
+    for link in receipt["reply"]["links"]:
+        if link["href"].startswith("/") and not link["href"].startswith("//"):
+            link["web_url"] = PUBLIC_SITE + link["href"]
+    return receipt
 
 
 if __name__ == "__main__":

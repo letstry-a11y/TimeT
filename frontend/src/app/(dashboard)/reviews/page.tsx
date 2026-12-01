@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api";
+import { useTimeTrackerChanges } from "@/lib/useTimeTrackerChanges";
 import { useTranslation } from "@/i18n";
 import {
   Archive,
@@ -43,6 +44,7 @@ function ReviewEditor({
   const { report, latest } = preview;
   const [reflection, setReflection] = useState(latest?.reflection || "");
   const [next, setNext] = useState(latest?.next_step || "");
+  const [baseVersion, setBaseVersion] = useState(latest?.version || 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const w = (cn: string, en: string) => (zh ? cn : en);
@@ -54,7 +56,7 @@ function ReviewEditor({
       const response = await api.post<Archive>("/api/v1/journal/archives", {
         kind: report.kind,
         anchor: report.start,
-        base_version: latest?.version || 0,
+        base_version: baseVersion,
         fingerprint: report.fingerprint,
         evaluated_at: report.evaluated_at,
         reflection,
@@ -93,6 +95,9 @@ function ReviewEditor({
           <Link className="text-link" href={"/reviews?saved=" + latest.id}>
             {w("查看上一份存档", "View latest saved version")} · v{latest.version}
           </Link>
+          {latest.version !== baseVersion && <button type="button" className="text-link" onClick={() => setBaseVersion(latest.version)}>
+            {w("已有新存档，沿用当前草稿", "A newer version exists. Keep my draft")}
+          </button>}
         </p>
       )}
       <label>
@@ -216,7 +221,9 @@ function Reviews() {
     /^\d{4}-\d{2}-\d{2}$/.test(selected) && selected >= "1900-01-01" && selected <= today()
       ? selected
       : today();
-  const live = useJournal<Preview>(saved ? null : `review?kind=${kind}&anchor=${anchor}`);
+  const [revision, setRevision] = useState(0);
+  useTimeTrackerChanges(["reviews"], () => setRevision((value) => value + 1));
+  const live = useJournal<Preview>(saved ? null : `review?kind=${kind}&anchor=${anchor}`, revision);
   const archived = useJournal<Archive>(saved ? "archives/" + encodeURIComponent(saved) : null);
   const r = saved ? archived.data?.report : live.data?.report;
   const w = (cn: string, en: string) => (zh ? cn : en);
@@ -347,7 +354,7 @@ function Reviews() {
           )}
         </>
       )}
-      <ArchiveList key={r?.kind || kind} kind={r?.kind || kind} refresh={saved} zh={zh} />
+      <ArchiveList key={r?.kind || kind} kind={r?.kind || kind} refresh={saved + ":" + revision} zh={zh} />
     </div>
   );
 }

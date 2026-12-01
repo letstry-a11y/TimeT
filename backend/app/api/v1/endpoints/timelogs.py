@@ -24,7 +24,7 @@ from app.services.time_tracking import (
 )
 from app.models.user import User
 from app.models.time_log import TimeLogStatus, TimeLogType
-from app.services.journal import assert_free_interval
+from app.services.journal import assert_free_interval, lock_journal_user
 
 router = APIRouter()
 
@@ -209,6 +209,7 @@ async def update_timelog_status(
     Update the status of a planned task.
     - Only planned tasks can have their status updated
     """
+    await lock_journal_user(db, current_user.id)
     timelog = await timelog_crud.get_timelog(db, timelog_id, current_user.id)
     if timelog is None:
         raise HTTPException(
@@ -258,6 +259,7 @@ async def update_timelog(
     current_user: User = Depends(get_current_user),
 ):
     """Update a time log."""
+    await lock_journal_user(db, current_user.id)
     timelog = await timelog_crud.get_timelog(db, timelog_id, current_user.id)
     if timelog is None:
         raise HTTPException(
@@ -303,6 +305,7 @@ async def delete_timelog(
     current_user: User = Depends(get_current_user),
 ):
     """Delete a time log."""
+    await lock_journal_user(db, current_user.id)
     timelog = await timelog_crud.get_timelog(db, timelog_id, current_user.id)
     if timelog is None:
         raise HTTPException(

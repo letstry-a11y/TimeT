@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Activity, Compass, Flag, Gift } from "lucide-react";
+import Link from "next/link";
+import { Activity, BookOpen, Compass, Flag, Gift } from "lucide-react";
 import { Review, clockMinute, duration, name, dayLabel, stepText } from "@/lib/journal";
 import { getStatusLabel } from "@/lib/utils";
 
@@ -174,6 +175,20 @@ export default function ReviewBody({ r, zh }: { r: Review; zh: boolean }) {
           ))}
         </ul>
       </section>
+      {r.knowledge && <section className="paper">
+        <div className="section-title"><h2><BookOpen size={18}/>{words("本期知识积累", "Knowledge this period")}</h2>
+          <Link className="text-link" href="/knowledge">{words("打开知识树", "Open library")}</Link></div>
+        <p>{zh ? `本期登记了 ${r.knowledge.books} 本书、${r.knowledge.insights} 条心得。` :
+          `${r.knowledge.books} books and ${r.knowledge.insights} lessons were added this period.`}</p>
+        <p className="muted">{zh ? `本期发生的实际记录中，有 ${r.knowledge.linked_sources} 段已关联知识。` :
+          `${r.knowledge.linked_sources} distinct time records from this period are linked to knowledge.`}</p>
+        {!!r.knowledge.items.length && <ul className="action-list">
+          {r.knowledge.items.map((item) => <li key={item.id}><Link className="text-link" href={`/knowledge?node=${item.id}`}>
+            {item.title}</Link>{" · "}{item.registered_day}{" · "}{item.kind === "book" ? words("书籍", "Book") : words("心得", "Lesson")}</li>)}
+        </ul>}
+        {r.knowledge.books + r.knowledge.insights > r.knowledge.items.length &&
+          <small>{zh ? `显示最近 ${r.knowledge.items.length} 条。` : `Showing the latest ${r.knowledge.items.length} items.`}</small>}
+      </section>}
       {!!r.deliverables?.length && (
         <section className="paper">
           <h2><Flag size={18} /> {words("本期已交付", "Delivered this period")}</h2>
@@ -274,6 +289,12 @@ export function exportReview(r: Review, reflection: string, next: string, zh: bo
       (g) =>
         `- ${g.year} Q${g.quarter} · ${g.title} · ${duration(g.period_minutes, zh)} / ${g.target_hours || "—"} h · ${getStatusLabel(g.status, zh ? "zh-CN" : "en-US")}`,
     ),
+    ...(r.knowledge ? [
+      "## " + w("本期知识积累", "Knowledge this period"),
+      w("本期新登记书籍", "Books added") + " " + r.knowledge.books + " · " + w("新登记心得", "Lessons added") + " " + r.knowledge.insights,
+      w("本期实际记录中已关联知识的时段", "Distinct time records from this period linked to knowledge") + " " + r.knowledge.linked_sources,
+      ...r.knowledge.items.map((item) => `- ${item.registered_day} · ${item.title} ([${w("查看条目", "Open item")}](https://time.trackinbal.win/knowledge?node=${item.id}))`),
+    ] : []),
     ...(r.deliverables?.length ? [
       "## " + w("本期已交付", "Delivered this period"),
       ...r.deliverables.map((item) => `- ${item.day} · ${item.title} · ${item.goal_title}`),

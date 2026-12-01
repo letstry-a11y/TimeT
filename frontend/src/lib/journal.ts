@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/api";
-import { formatDuration, getBeijingNow, toDateString } from "@/lib/utils";
+import { formatDuration, getBeijingNow, parseUtcDateString, parseUtcMs, toDateString } from "@/lib/utils";
 import { GoalStatus } from "@/types";
 
 export type Period = "week" | "month" | "quarter" | "year" | "five_year";
@@ -59,8 +59,31 @@ export interface Entry {
   note: string;
   start_time: string;
   end_time: string | null;
+  original_start_time?: string | null;
+  original_end_time?: string | null;
   state: "actual" | "running" | "planned" | "skipped";
   is_plan: boolean;
+}
+export function planTiming(entry: {
+  start_time: string; end_time?: string | null; original_start_time?: string | null; original_end_time?: string | null;
+}, completed: boolean, zh: boolean) {
+  const { start_time, end_time, original_start_time, original_end_time } = entry;
+  if (!original_start_time || !original_end_time || !end_time) {
+    return completed ? (zh ? "原计划时段未留存" : "Original schedule unavailable") : "";
+  }
+  if (!completed && parseUtcMs(start_time) === parseUtcMs(original_start_time) &&
+      parseUtcMs(end_time) === parseUtcMs(original_end_time)) return "";
+  const currentDay = toDateString(parseUtcDateString(start_time));
+  function stamp(raw: string) {
+    const value = parseUtcDateString(raw).toISOString();
+    return value.slice(0, 10) === currentDay ? value.slice(11, 16) : value.slice(0, 16).replace("T", " ");
+  }
+  function span(start: string, end: string) {
+    return stamp(start) + "–" + stamp(end) + " (" + duration((parseUtcMs(end) - parseUtcMs(start)) / 60000, zh) + ")";
+  }
+  const current = completed ? (zh ? "实际" : "Actual") : (zh ? "当前安排" : "Current schedule");
+  return (zh ? "原计划 " : "Originally planned ") + span(original_start_time, original_end_time) +
+    " · " + current + " " + span(start_time, end_time);
 }
 export interface FocusGoal {
   id: string;
@@ -123,6 +146,10 @@ export interface Review {
     period_minutes: number;
     target_hours: number;
   }[];
+  knowledge?: {
+    books: number; insights: number; linked_sources: number; item_limit: number;
+    items: { id: string; kind: "book" | "insight"; title: string; registered_day: string }[];
+  };
   rewards: Omit<Reward, "goal_id">[];
   deliverables?: { id: string; title: string; day: string; goal_title: string; kind: "week" | "month" }[];
   steps: ReviewStep[];

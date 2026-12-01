@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -21,6 +21,7 @@ import {
 import toast from "react-hot-toast";
 import { useTranslation } from "@/i18n";
 import { useAuthStore } from "@/store/auth";
+import { useTimeTrackerChanges } from "@/lib/useTimeTrackerChanges";
 import api, { timelogApi } from "@/lib/api";
 import { parseUtcMs } from "@/lib/utils";
 import {
@@ -32,6 +33,7 @@ import {
   duration,
   localInput,
   name,
+  planTiming,
   shiftDay,
   today,
   useJournal,
@@ -57,7 +59,12 @@ function Timeline({ value, zh }: { value: JournalDay; zh: boolean }) {
     },
     {
       label: zh ? "计划" : "Plans",
-      entries: value.entries.filter((e) => e.is_plan && e.state !== "skipped"),
+      entries: value.entries.flatMap((e) => {
+        if (!e.is_plan || e.state === "skipped") return [];
+        if (e.state !== "actual") return [e];
+        return e.original_start_time && e.original_end_time
+          ? [{ ...e, start_time: e.original_start_time, end_time: e.original_end_time }] : [];
+      }),
     },
   ];
   return (
@@ -75,6 +82,7 @@ function Timeline({ value, zh }: { value: JournalDay; zh: boolean }) {
             )}
             {track.entries.map((e) => {
               const [a, b] = bounds(e, value.day);
+              if (a >= b) return null;
               return (
                 <span
                   key={e.id}
@@ -112,6 +120,8 @@ export default function Daybook() {
   const { isZh: zh } = useTranslation();
   const words = (cn: string, en: string) => (zh ? cn : en);
   const [day, setDay] = useState(today);
+  const [anchor, setAnchor] = useState("");
+  const scrolled = useRef("");
   const [preset, setPreset] = useState<Capture | null>(null);
   const [selectedFocus, setSelectedFocus] = useState("");
   const userId = useAuthStore((s) => s.user?.id);
@@ -135,17 +145,32 @@ export default function Daybook() {
   };
   const [pending, setPending] = useState("");
   const [refresh, setRefresh] = useState(0);
+  useTimeTrackerChanges(["time", "goals", "reviews"], () => setRefresh((v) => v + 1));
   const daily = useJournal<JournalDay>(`day?day=${day}`, refresh);
   const weekly = useJournal<Preview>(`review?kind=week&anchor=${day}`, refresh);
   useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get("day");
-    if (wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) && wanted <= today()) setDay(wanted);
-    const onFocus = () => setRefresh((v) => v + 1);
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    const readLocation = () => {
+      const wanted = new URLSearchParams(window.location.search).get("day");
+      if (wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) && wanted >= "1900-01-01" && wanted <= today()) setDay(wanted);
+      const hash = window.location.hash.slice(1);
+      scrolled.current = "";
+      setAnchor(/^entry-[a-f\d-]{36}$/i.test(hash) ? hash : "");
+    };
+    readLocation();
+    window.addEventListener("hashchange", readLocation);
+    window.addEventListener("popstate", readLocation);
+    return () => {
+      window.removeEventListener("hashchange", readLocation);
+      window.removeEventListener("popstate", readLocation);
+    };
   }, []);
   const data = daily.data,
     week = weekly.data?.report;
+  useEffect(() => {
+    if (!anchor || daily.data?.day !== day || scrolled.current === anchor) return;
+    const row = document.getElementById(anchor);
+    if (row) { row.scrollIntoView({ block: "nearest" }); scrolled.current = anchor; }
+  }, [anchor, day, daily.data]);
   const focus = data?.goals.find((g) => g.id === selectedFocus) || data?.goals[0];
   const nowMs = Date.now();
   const startMinute = data?.available_start_minute ?? 0;
@@ -359,6 +384,7 @@ export default function Daybook() {
                 {data.entries.map((e) => {
                   const [a, b] = bounds(e, day);
                   const label = e.note || e.title || name(e.category, zh);
+                  const timing = e.is_plan && planTiming(e, e.state === "actual", zh);
                   const state =
                     e.state === "planned"
                       ? words("计划待确认", "Planned")
@@ -370,7 +396,8 @@ export default function Daybook() {
                             ? words("计划已完成", "Confirmed plan")
                             : words("已记录", "Recorded");
                   return (
-                    <li key={e.id}>
+                    <li key={e.id}
+                      id={`entry-${e.id}`} aria-current={anchor === `entry-${e.id}` ? "true" : undefined}>
                       <span className="entry-time">
                         {clockMinute(a)}
                         <small>{clockMinute(b)}</small>
@@ -381,8 +408,13 @@ export default function Daybook() {
                         <small>
                           {[e.note ? e.title || name(e.category, zh) : "", state].filter(Boolean).join(" · ")}
                         </small>
+                        {timing && <small>{timing}</small>}
                       </div>
                       <div className="entry-actions">
+                        {e.state === "actual" && <Link className="text-link"
+                          href={`/conversation?intent=knowledge&source_type=${e.category === "goal" ? "timelog" : "activity"}&source_id=${e.id}&day=${day}`}>
+                          <BookOpen size={15}/> {words("记心得", "Save a lesson")}
+                        </Link>}
                         {e.state === "planned" && e.end_time && parseUtcMs(e.end_time) <= Date.now() && (
                           <button
                             className="text-link"

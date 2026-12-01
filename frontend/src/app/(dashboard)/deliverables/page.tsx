@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useTimeTrackerChanges } from "@/lib/useTimeTrackerChanges";
 import { ArrowRight, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Circle, Flag, ListChecks, Repeat2, X } from "lucide-react";
 import { useTranslation } from "@/i18n";
 import { dayLabel, shiftDay, today, useApiRead } from "@/lib/journal";
@@ -112,11 +113,7 @@ function Board() {
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   }, [base]);
-  useEffect(() => {
-    const refresh = () => setRevision(value => value + 1);
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, []);
+  useTimeTrackerChanges(["goals"], () => setRevision(value => value + 1));
   const period = useApiRead<DeliveryPeriod>("/api/v1/deliverables?kind=" + kind + "&date=" + start, revision);
   const detail = useApiRead<DeliverableDetail>(selected ? "/api/v1/deliverables/" + selected : null, revision);
   useEffect(() => {

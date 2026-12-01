@@ -26,7 +26,7 @@ import { formatElapsed, useElapsedTime } from "@/components/Timer";
 import { useGoals } from "@/hooks/useGoals";
 import { useTimelogs } from "@/hooks/useTimelogs";
 import { useTranslation } from "@/i18n";
-import { dayLabel, today } from "@/lib/journal";
+import { dayLabel, planTiming, today } from "@/lib/journal";
 import {
   getBeijingNow,
   formatDuration,
@@ -442,6 +442,7 @@ export default function TrackerPage() {
                   const goalName = goal ? `Q${goal.quarter} · ${goal.title}` : t("tracker.unknownGoal");
                   const label = log.note || goalName;
                   const planned = log.log_type === "planned";
+                  const timing = planned && planTiming(log, log.status === "completed", isZh);
                   const pendingPlan = planned && log.status === "pending";
                   const status = log.is_running
                     ? t("tracker.running")
@@ -476,10 +477,16 @@ export default function TrackerPage() {
                             .filter(Boolean)
                             .join(" · ")}
                         </small>
+                        {timing && <small>{timing}</small>}
                       </div>
                       {length && <span className="tracker-length">{length}</span>}
                       {!log.is_running && (
                         <div className="entry-actions">
+                          {log.end_time && (!planned || log.status === "completed") && <Link className="text-link"
+                            href={`/conversation?intent=knowledge&source_type=timelog&source_id=${log.id}&day=${group.dateStr}`}
+                            aria-label={actionLabel(locale === "zh-CN" ? "记心得" : "Save a lesson")}>
+                            <BookOpen size={16}/>
+                          </Link>}
                           {pendingPlan && (
                             <>
                               <button

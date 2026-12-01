@@ -85,6 +85,8 @@ class TimeLogResponse(BaseModel):
     status: Optional[TimeLogStatus]
     start_time: datetime
     end_time: Optional[datetime]
+    original_start_time: Optional[datetime] = None
+    original_end_time: Optional[datetime] = None
     duration_minutes: Optional[float]
     note: Optional[str]
     tags: Optional[str]

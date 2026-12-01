@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { timelogApi } from "@/lib/api";
+import { useTimeTrackerChanges } from "@/lib/useTimeTrackerChanges";
 import { TimeLog, TimeLogStart, TimeLogManual, TimeLogPlanned, TimeLogStatus } from "@/types";
 import { getTranslation, useLanguageStore } from "@/i18n";
 import toast from "react-hot-toast";
@@ -22,6 +23,7 @@ export function useTimelogs(filters?: TimelogFilters) {
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
   const reading = useRef(false);
+  const currentRequest = useRef(0);
   const writeVersion = useRef(0);
   const { goal_id, start_date, end_date, log_type } = filters || {};
 
@@ -63,17 +65,17 @@ export function useTimelogs(filters?: TimelogFilters) {
   };
 
   const fetchCurrentSession = useCallback(async () => {
+    const id = ++currentRequest.current;
     try {
       const data = await timelogApi.getCurrent();
-      setCurrentSession(data);
-    } catch (err) {
-      setCurrentSession(null);
-    }
+      if (id === currentRequest.current) setCurrentSession(data);
+    } catch { /* Keep the last known timer while reconnecting. */ }
   }, []);
 
   const startSession = async (data: TimeLogStart) => {
     try {
       const session = await timelogApi.start(data);
+      currentRequest.current++;
       setCurrentSession(session);
       storeTimelog(session);
       toast.success(t('tracker.startSuccess'));
@@ -87,6 +89,7 @@ export function useTimelogs(filters?: TimelogFilters) {
   const stopSession = async (id: string, note?: string) => {
     try {
       const updated = await timelogApi.stop(id, note);
+      currentRequest.current++;
       setCurrentSession(null);
       storeTimelog(updated);
       toast.success(t('tracker.stopSuccess'));
@@ -157,20 +160,18 @@ export function useTimelogs(filters?: TimelogFilters) {
     }
   };
 
+  useTimeTrackerChanges(["time"], () => {
+    writeVersion.current++;
+    void fetchTimelogs(true);
+    void fetchCurrentSession();
+  });
+
   useEffect(() => {
     void fetchTimelogs();
     void fetchCurrentSession();
-    const refreshVisible = () => {
-      if (document.visibilityState === 'visible') void fetchTimelogs(true);
-    };
-    window.addEventListener('focus', refreshVisible);
-    document.addEventListener('visibilitychange', refreshVisible);
-    const timer = window.setInterval(refreshVisible, 10000);
     return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('focus', refreshVisible);
-      document.removeEventListener('visibilitychange', refreshVisible);
       request.current += 1;
+      currentRequest.current += 1;
       reading.current = false;
     };
   }, [fetchTimelogs, fetchCurrentSession]);

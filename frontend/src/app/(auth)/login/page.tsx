@@ -16,7 +16,7 @@ import { Clock } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { setTokens, setUser } = useAuthStore();
+  const { startSession, setUser } = useAuthStore();
   const { hasHydrated: langHydrated } = useLanguageStore();
   const { t } = useTranslation();
   const [isLoading, setIsLoading] = useState(false);
@@ -50,7 +50,7 @@ export default function LoginPage() {
     setIsLoading(true);
     try {
       const tokens = await authApi.login(formData.email, formData.password);
-      setTokens(tokens.access_token, tokens.refresh_token);
+      startSession(tokens.access_token, tokens.refresh_token);
 
       const user = await authApi.getMe();
       setUser(user);

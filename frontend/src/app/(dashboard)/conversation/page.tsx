@@ -1,0 +1,393 @@
+"use client";
+
+import { newRequestId } from "@/lib/requestId";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { ArrowUp, BookOpen, CalendarDays, Check, CornerDownLeft, Mic, Clock, Square, X } from "lucide-react";
+import axios from "axios";
+import api from "@/lib/api";
+import { KnowledgeSource, sourceLink } from "@/lib/knowledge";
+import { formatTimeOnly } from "@/lib/utils";
+import { useTimeTrackerChanges } from "@/lib/useTimeTrackerChanges";
+import { recordVoice, transcribeVoice, AudioCapture } from "@/lib/voice";
+import { useTranslation } from "@/i18n";
+import { useAuthStore } from "@/store/auth";
+import "./conversation.css";
+
+type Context = {
+  context_node_id?: string | null;
+  context_source_type?: "timelog" | "activity" | null;
+  context_source_id?: string | null;
+};
+type Payload = Context & { client_message_id: string; text: string; reply_to_id?: number | null };
+type Message = {
+  id: number; client_message_id: string; text: string; created_at: string;
+  reply: Context & { status: "answer" | "clarify" | "saved"; message: string; links: { href: string; label: string }[] };
+};
+type History = { items: Message[]; has_more: boolean };
+type Draft = { text: string; context: Context; pending: Payload | null; lastReceipt?: { id: number; at: string } };
+const path = "/api/v1/conversation/messages";
+const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const internal = /^\/(conversation|knowledge|dashboard|tracker|goals|reviews|overview|visions|reports|deliverables)\/?([?#]|$)/;
+
+function mergeMessages(a: Message[], b: Message[]) {
+  return Array.from(new Map([...a, ...b].map((m) => [m.id, m])).values()).sort((x, y) => x.id - y.id);
+}
+
+function contextOf(query: URLSearchParams): Context {
+  const node = query.get("around") || query.get("node");
+  const source = query.get("source_id"), type = query.get("source_type");
+  return {
+    ...(node && uuid.test(node) ? { context_node_id: node } : {}),
+    ...(source && uuid.test(source) && (type === "activity" || type === "timelog")
+      ? { context_source_type: type, context_source_id: source } : {}),
+  };
+}
+
+function RecordingClock() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const interval = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 500);
+    return () => window.clearInterval(interval);
+  }, []);
+  return <time aria-hidden="true">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} / 1:00</time>;
+}
+
+function Chat({ account, query }: { account: string; query: string }) {
+  const { isZh: zh } = useTranslation();
+  const words = (cn: string, en: string) => zh ? cn : en;
+  const [origin] = useState(() => contextOf(new URLSearchParams(query)));
+  const compose = new URLSearchParams(query).get("compose");
+  const bookTemplate = zh ? "添加书《》" : "Add a book: “”";
+  const topicTemplate = zh ? "建立主题 " : "Create topic ";
+  const initialText = compose === "book" ? bookTemplate : compose === "topic" ? topicTemplate :
+    compose === "extract" ? words("从这条记录提炼一条经验", "Reflect on this record") : "";
+  const [key] = useState(() => "timet-chat:" + account + ":" + (origin.context_node_id || "") + ":" + (origin.context_source_id || "") + ":" + (compose || ""));
+  const [draft, setDraft] = useState<Draft>(() => {
+    try {
+      const cached = JSON.parse(sessionStorage.getItem(key) || "null");
+      if (cached && typeof cached.text === "string" && cached.context && typeof cached.context === "object"
+        && (!cached.pending || (uuid.test(cached.pending.client_message_id) && typeof cached.pending.text === "string"))) return cached;
+    } catch { /* Storage may be disabled. */ }
+    return { text: initialText, context: origin, pending: null };
+  });
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [more, setMore] = useState(false);
+  const [history, setHistory] = useState<"loading" | "ready" | "error">("loading");
+  const [revision, reload] = useState(0);
+  const [paging, setPaging] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [voice, setVoice] = useState<"idle" | "request" | "recording" | "transcribing">("idle");
+  const [nodeTitle, setNodeTitle] = useState("");
+  const [source, setSource] = useState<KnowledgeSource | null>(null);
+  const [sourceMissing, setSourceMissing] = useState(false);
+  const [unseen, setUnseen] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const [syncFailed, setSyncFailed] = useState(false);
+  const cursor = useRef<number | null>(null);
+  const fetchingNew = useRef(false);
+  const needAnotherRead = useRef(false);
+  const lifetime = useRef(new AbortController());
+  const audioTask = useRef<AbortController | null>(null);
+  const capture = useRef<AudioCapture | null>(null);
+  const timer = useRef(0);
+  const lock = useRef(false);
+  const awaiting = useRef(draft.pending);
+  const end = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const jump = useRef(false);
+
+  useEffect(() => {
+    if (compose === "book" && input.current?.value === bookTemplate) {
+      input.current.setSelectionRange(bookTemplate.length - 1, bookTemplate.length - 1);
+    }
+  }, [compose, bookTemplate]);
+
+  useEffect(() => {
+    lifetime.current = new AbortController();
+    return () => { lifetime.current.abort(); };
+  }, []);
+  useEffect(() => {
+    try {
+      if (draft.text || draft.pending || draft.context.context_node_id || draft.context.context_source_id) {
+        sessionStorage.setItem(key, JSON.stringify(draft));
+      } else sessionStorage.removeItem(key);
+    } catch { /* The composer also works in memory. */ }
+  }, [draft, key]);
+
+  const addReceipt = useCallback((rows: Message[]) => {
+    const received = rows.find((m) => m.client_message_id === awaiting.current?.client_message_id);
+    if (received) { setAnnouncement(received.reply.message); awaiting.current = null; }
+    setMessages((prev) => mergeMessages(prev, rows));
+    setDraft((prev) => {
+      const received = rows.find((m) => m.client_message_id === prev.pending?.client_message_id);
+      if (!received) return prev;
+      return {
+        text: "", pending: null, context: prev.context,
+        lastReceipt: { id: received.id, at: received.created_at },
+      };
+    });
+  }, []);
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    setHistory("loading");
+    api.get<History>(path, { params: { limit: 30 }, signal: ctl.signal }).then(({ data }) => {
+      jump.current = true;
+      cursor.current = data.items[data.items.length - 1]?.id ?? 0;
+      addReceipt(data.items);
+      setMore(data.has_more); setHistory("ready");
+    }).catch(() => { if (!ctl.signal.aborted) setHistory("error"); });
+    return () => ctl.abort();
+  }, [revision, addReceipt]);
+
+  const syncHistory = useCallback(async () => {
+    if (cursor.current === null) return;
+    if (fetchingNew.current) { needAnotherRead.current = true; return; }
+    fetchingNew.current = true;
+    try {
+      do {
+        needAnotherRead.current = false;
+        const { data }: { data: History } = await api.get<History>(path, {
+          params: { after: cursor.current, limit: 50 }, signal: lifetime.current.signal,
+        });
+        if (lifetime.current.signal.aborted) return;
+        if (data.items.length) {
+          const scroll = list.current;
+          if (scroll && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 110) jump.current = true;
+          else setUnseen(true);
+          addReceipt(data.items);
+          cursor.current = data.items[data.items.length - 1].id;
+          if (data.has_more) needAnotherRead.current = true;
+        }
+        setSyncFailed(false);
+      } while (needAnotherRead.current && !lifetime.current.signal.aborted);
+    } catch {
+      if (!lifetime.current.signal.aborted) setSyncFailed(true);
+    } finally { fetchingNew.current = false; }
+  }, [addReceipt]);
+  useTimeTrackerChanges(["conversation"], syncHistory);
+
+  useEffect(() => {
+    if (!jump.current) return;
+    jump.current = false;
+    end.current?.scrollIntoView({ block: "end" });
+  }, [messages]);
+
+  useEffect(() => {
+    setNodeTitle("");
+    const id = draft.context.context_node_id;
+    if (!id) return;
+    const ctl = new AbortController();
+    api.get<{ title: string }>("/api/v1/knowledge/nodes/" + id, { signal: ctl.signal })
+      .then(({ data }) => { if (!ctl.signal.aborted) setNodeTitle(data.title); }).catch(() => {});
+    return () => ctl.abort();
+  }, [draft.context.context_node_id]);
+
+  const { context_source_type: sourceType, context_source_id: sourceId } = draft.context;
+  useEffect(() => {
+    const type = sourceType, id = sourceId;
+    setSource(null); setSourceMissing(false);
+    if (!type || !id) return;
+    const ctl = new AbortController();
+    api.get<KnowledgeSource>(`/api/v1/knowledge/sources/${type}/${id}`, { signal: ctl.signal })
+      .then(({ data }) => { if (!ctl.signal.aborted) setSource(data); })
+      .catch(() => { if (!ctl.signal.aborted) setSourceMissing(true); });
+    return () => ctl.abort();
+  }, [sourceType, sourceId]);
+
+  const cancelVoice = useCallback(() => {
+    window.clearTimeout(timer.current);
+    audioTask.current?.abort();
+    audioTask.current = null;
+    capture.current?.cancel(); capture.current = null;
+    setVoice("idle");
+  }, []);
+  useEffect(() => {
+    const hidden = () => { if (document.hidden) cancelVoice(); };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", cancelVoice);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", cancelVoice);
+      cancelVoice();
+    };
+  }, [cancelVoice]);
+
+  async function finishVoice() {
+    window.clearTimeout(timer.current);
+    const recorder = capture.current, ctl = audioTask.current;
+    if (!recorder || !ctl) return;
+    capture.current = null;
+    setVoice("transcribing");
+    try {
+      const audio = await recorder.finish();
+      const words = await transcribeVoice(audio, zh ? "zh" : "en", ctl.signal);
+      if (!words) throw new Error("empty");
+      if (!ctl.signal.aborted) {
+        setDraft((prev) => ({
+          ...prev, text: prev.text === bookTemplate
+            ? bookTemplate.slice(0, -1) + words + bookTemplate.slice(-1)
+            : [prev.text.trim(), words].filter(Boolean).join(" "),
+        }));
+        input.current?.focus();
+      }
+    } catch {
+      if (!ctl.signal.aborted) setError(words("没有取得转写文字。可以再录一次或直接输入。", "No transcript was available. Try again or type your message."));
+    } finally {
+      if (audioTask.current === ctl) { audioTask.current = null; setVoice("idle"); }
+    }
+  }
+  async function beginVoice() {
+    if (audioTask.current || lock.current || draft.pending) return;
+    const ctl = new AbortController();
+    audioTask.current = ctl; setVoice("request"); setError("");
+    try {
+      const recording = await recordVoice(ctl.signal);
+      if (ctl.signal.aborted) { recording.cancel(); return; }
+      capture.current = recording; setVoice("recording");
+      timer.current = window.setTimeout(() => void finishVoice(), 60000);
+    } catch (e) {
+      if (!ctl.signal.aborted) {
+        setError(e instanceof Error && e.name === "NotAllowedError"
+          ? words("可在系统或浏览器设置中允许麦克风，或直接输入。", "Allow microphone access in system or browser settings, or type your message.")
+          : words("这个浏览器暂时无法录音。可以使用键盘听写或输入。", "Audio capture is unavailable. You can use keyboard dictation or type."));
+        setVoice("idle"); audioTask.current = null;
+      }
+    }
+  }
+
+  const incomplete = !draft.text.trim() || draft.text === bookTemplate || draft.text.trim() === topicTemplate.trim();
+  async function send() {
+    if (lock.current || audioTask.current || incomplete) return;
+    if (!draft.pending && draft.text.trim().length > 4000) {
+      setError(words("请将这条消息缩短到 4000 字以内。", "Keep each message within 4,000 characters.")); return;
+    }
+    const latest = messages[messages.length - 1];
+    const reference = draft.lastReceipt ?? (!origin.context_node_id && !origin.context_source_id && latest
+      ? { id: latest.id, at: latest.created_at } : null);
+    const replyTo = reference && Date.now() - Date.parse(reference.at) < 12 * 3600000 ? reference.id : null;
+    const payload = draft.pending ?? {
+      ...draft.context, text: draft.text.trim(), reply_to_id: replyTo, client_message_id: newRequestId(),
+    };
+    const next = { ...draft, pending: payload };
+    // Save the request identifier before network I/O so a reload can safely retry it.
+    try { sessionStorage.setItem(key, JSON.stringify(next)); } catch { /* Memory copy remains available. */ }
+    awaiting.current = payload;
+    lock.current = true; setAnnouncement(""); setSending(true); setDraft(next); setError("");
+    try {
+      const { data } = await api.post<Message>(path, payload, { signal: lifetime.current.signal, timeout: 35000 });
+      jump.current = true;
+      addReceipt([data]);
+    } catch (e) {
+      if (!lifetime.current.signal.aborted) {
+        const code = axios.isAxiosError(e) ? e.response?.status : undefined;
+        if (code === 422 || code === 409 || code === 404) {
+          awaiting.current = null;
+          setDraft((prev) => ({ ...prev, pending: null }));
+          setError(words("内容或关联对象需要核对，请编辑后发送。", "Check the message and its context before sending again."));
+        } else setError(words("还没收到回执。重试会核对同一条消息。", "No receipt yet. Retry to check the same message."));
+      }
+    } finally {
+      lock.current = false;
+      if (!lifetime.current.signal.aborted) setSending(false);
+    }
+  }
+  async function older() {
+    if (paging || !messages[0]) return;
+    setPaging(true); setError("");
+    const height = list.current?.scrollHeight ?? 0;
+    try {
+      const { data } = await api.get<History>(path, { params: { limit: 30, before: messages[0].id }, signal: lifetime.current.signal });
+      setMessages((prev) => mergeMessages(prev, data.items)); setMore(data.has_more);
+      requestAnimationFrame(() => { if (list.current) list.current.scrollTop += list.current.scrollHeight - height; });
+    } catch { if (!lifetime.current.signal.aborted) setError(words("更早的对话读取失败，可以重试。", "Earlier messages could not be loaded.")); }
+    finally { if (!lifetime.current.signal.aborted) setPaging(false); }
+  }
+
+  const cn = draft.context;
+  const sourceHref = source ? sourceLink(source) : null;
+  const sourceLabel = source && source.available
+    ? [source.day, formatTimeOnly(source.start_time || undefined) + "–" + formatTimeOnly(source.end_time || undefined), source.note].filter(Boolean).join(" · ")
+    : sourceMissing ? words("关联记录暂时无法读取", "Linked record unavailable") : words("关联实际时间记录", "Linked time record");
+  const microphone = voice === "request" ? words("等待麦克风", "Waiting for microphone") :
+    voice === "recording" ? words("停止并转写", "Stop and transcribe") :
+    voice === "transcribing" ? words("正在转写", "Transcribing") : words("语音输入", "Dictate");
+  return (
+    <div className="chat-shell">
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
+      <header className="chat-bar"><div className="chat-brand"><Clock size={22} aria-hidden="true"/><span>TimeTracker</span></div>
+        <nav><Link href="/dashboard"><CalendarDays size={16}/>{words("今日", "Today")}</Link><Link href="/knowledge"><BookOpen size={16}/>{words("知识树", "Library")}</Link>
+          <Link href="/dashboard" onClick={cancelVoice} aria-label={words("关闭对话，回到今日手帐", "Close conversation and open journal")}><X size={20}/></Link></nav>
+      </header>
+      <div ref={list} className="chat-scroll" onScroll={() => {
+        const scroll = list.current;
+        if (scroll && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 50) setUnseen(false);
+      }}>
+        <div className="chat-thread">
+          <h1>{words("记录对话", "Journal conversation")}</h1>
+          {history === "loading" && <p role="status">{words("正在读取对话…", "Loading conversation…")}</p>}
+          {history === "error" && <p role="alert">{words("暂时读不到历史对话。", "Conversation history is unavailable.")} <button onClick={() => reload((v) => v + 1)}>{words("重试", "Retry")}</button></p>}
+          {more && <button className="chat-older" disabled={paging} onClick={older}>{words("查看更早的对话", "Earlier messages")}</button>}
+          {history === "ready" && !messages.length && <div className="chat-welcome">
+            <h2>{words("今天想记下什么？", "What would you like to remember?")}</h2>
+            <p>{words("可以记一段时间、把书放进主题，或留下工作中的一个发现。", "Log some time, place a book in a topic, or keep a lesson from your work.")}</p>
+            <div>{[
+              {label: words("记一本书", "Add a book"), text: bookTemplate},
+              {label: words("查看今日记录", "Today's records"), text: words("查看今天的记录", "Show today's records")},
+              {label: words("查看书架", "My bookshelf"), text: words("查看书架", "Show my bookshelf")},
+            ].map((item) => <button key={item.label} disabled={!!draft.pending || sending} onClick={() => {
+              setDraft((d) => ({ ...d, text: item.text }));
+              input.current?.focus();
+              if (item.text === bookTemplate) requestAnimationFrame(() => input.current?.setSelectionRange(bookTemplate.length - 1, bookTemplate.length - 1));
+            }}>{item.label}</button>)}</div>
+          </div>}
+          {messages.map((m, i) => {
+            const date = (stamp: string) => new Date(stamp).toLocaleDateString(zh ? "zh-CN" : "en-GB", { timeZone:"Asia/Shanghai", year:"numeric", month:"short", day:"numeric" });
+            return <article key={m.id} className="chat-turn">
+              {(i === 0 || date(m.created_at) !== date(messages[i-1].created_at)) && <div className="chat-date"><CalendarDays size={13}/>{date(m.created_at)}</div>}
+              <div className="chat-user"><span className="sr-only">{words("你说", "You")}</span>{m.text}</div>
+              <div className="chat-reply"><div className="chat-label">{m.reply.status === "saved" ? <Check size={14}/> : <CornerDownLeft size={14}/>}
+                {m.reply.status === "saved" ? words("已记录", "Saved") : m.reply.status === "clarify" ? words("需要确认", "Clarification") : words("时间助手", "Journal assistant")}</div>
+                <p>{m.reply.message}</p>{m.reply.links.filter((l) => internal.test(l.href)).map((l) => <Link key={l.href + l.label} href={l.href}>{l.label}</Link>)}</div>
+            </article>;
+          })}
+          <div ref={end}/>
+        </div>
+      </div>
+      <footer className="chat-foot"><form className="chat-form" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        {unseen && <button className="chat-more" type="button" onClick={() => { end.current?.scrollIntoView(); setUnseen(false); }}>{words("查看新回复", "Show new replies")}</button>}
+        {syncFailed && <button className="chat-more" type="button" onClick={syncHistory}>{words("重试同步新回复", "Retry new replies")}</button>}
+        {(cn.context_node_id || cn.context_source_id) && <div className="chat-context"><div>
+          {cn.context_source_id && (sourceHref ? <Link href={sourceHref}>{sourceLabel}</Link> : <span>{sourceLabel}</span>)}
+          {cn.context_node_id && <Link href={`/knowledge?node=${cn.context_node_id}`}>{nodeTitle || words("关联知识条目", "Linked knowledge item")}</Link>}
+        </div><button type="button" disabled={!!draft.pending} aria-label={words("清除关联", "Clear context")} onClick={() => setDraft((d) => ({ ...d, context: {}, lastReceipt: undefined }))}><X size={15}/></button></div>}
+        {error && <p className="chat-notice" role="alert">{error}</p>}
+        {voice !== "idle" && <div className="chat-voice-status" role="status">{voice === "recording" ? <span>{words("正在听", "Listening")} · <RecordingClock/></span> : microphone}<button type="button" onClick={cancelVoice}>{words("取消", "Cancel")}</button></div>}
+        <div className="chat-input"><button type="button" className="chat-mic" aria-label={microphone} title={microphone} disabled={!!draft.pending || sending || voice === "transcribing" || voice === "request"}
+          onClick={voice === "recording" ? finishVoice : beginVoice}>{voice === "recording" ? <Square size={17}/> : <Mic size={20}/>}</button>
+          <textarea className="bg-transparent" ref={input} rows={2} value={draft.text} readOnly={!!draft.pending} aria-label={words("消息", "Message")}
+            placeholder={cn.context_source_id ? words("记一条经验：这次我发现…", "Save a lesson: I noticed…") : words("输入或说出想记录的事…", "Type or dictate a message…")}
+            onChange={(e) => { const text = e.target.value; setDraft((d) => ({ ...d, text })); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}/>
+          <button type="submit" className="chat-send" disabled={incomplete || sending || voice !== "idle"} aria-label={words("发送消息", "Send message")}><ArrowUp size={21}/></button>
+        </div>
+        <p className="chat-hint">{sending ? words("正在核对并处理…", "Checking your message…") : draft.pending ? words("等待回执，可再次点击发送。", "Awaiting receipt. Send again to retry.") : words("语音转成草稿，核对后点 ↑ 发送。", "Dictation creates a draft. Review it, then tap ↑ to send.")}</p>
+      </form></footer>
+    </div>
+  );
+}
+
+function Conversation() {
+  const userId = useAuthStore((s) => s.user?.id);
+  const query = useSearchParams().toString();
+  return userId ? <Chat key={userId + query} account={userId} query={query}/> : null;
+}
+
+export default function ConversationPage() {
+  return <Suspense><Conversation/></Suspense>;
+}

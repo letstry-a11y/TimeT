@@ -1,5 +1,5 @@
 // Only resume a dashboard route on this origin after sign-in.
-const dashboardRoute = /^\/(dashboard|tracker|deliverables|goals|reviews|visions|overview|reports)\/?$/;
+const dashboardRoute = /^\/(conversation|knowledge|dashboard|tracker|deliverables|goals|reviews|visions|overview|reports)\/?$/;
 
 export function loginLink() {
   const { pathname, search, hash } = window.location;
@@ -10,5 +10,5 @@ export function loginLink() {
 
 export function afterLogin() {
   const next = new URLSearchParams(window.location.search).get("next");
-  return next && dashboardRoute.test(next.split(/[?#]/, 1)[0]) ? next : "/dashboard";
+  return next && dashboardRoute.test(next.split(/[?#]/, 1)[0]) ? next : "/conversation";
 }

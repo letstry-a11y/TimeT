@@ -25,6 +25,15 @@ class TimeLogStatus(str, Enum):
     NOT_COMPLETED = "not_completed"  # 未完成
 
 
+class PlanOrigin(Base):
+    __tablename__ = "time_log_plan_origins"
+
+    log_id: Mapped[uuid.UUID] = mapped_column(GUID(), ForeignKey("time_logs.id", ondelete="CASCADE"), primary_key=True)
+    # Both values stay unknown if an already completed legacy plan is reopened.
+    start_time: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    end_time: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+
 class TimeLog(Base):
     __tablename__ = "time_logs"
 
@@ -71,3 +80,12 @@ class TimeLog(Base):
     user: Mapped["User"] = relationship("User", back_populates="time_logs")
     goal: Mapped["Goal"] = relationship("Goal", back_populates="time_logs")
     task: Mapped["Task"] = relationship("Task", back_populates="time_logs")
+    plan_origin: Mapped[Optional[PlanOrigin]] = relationship(lazy="joined", cascade="all, delete-orphan")
+
+    @property
+    def original_start_time(self) -> Optional[datetime]:
+        return self.plan_origin.start_time if self.plan_origin else None
+
+    @property
+    def original_end_time(self) -> Optional[datetime]:
+        return self.plan_origin.end_time if self.plan_origin else None

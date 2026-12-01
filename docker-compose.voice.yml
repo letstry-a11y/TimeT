@@ -1,0 +1,36 @@
+# Optional private dictation. Initialize the named model volume once (docs/knowledge-system.md).
+services:
+  backend:
+    environment:
+      SPEECH_SERVICE_URL: http://dictation:8080
+    networks:
+      - timetracker_network
+      - dictation
+  dictation:
+    image: timet-whisper:1.9.5
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.speech
+    read_only: true
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [dictation]
+    volumes:
+      - dictation_models:/models:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 4s
+      start_period: 30s
+      retries: 3
+    logging:
+      driver: none
+networks:
+  dictation:
+    internal: true
+
+volumes:
+  dictation_models:
+    name: timetracker_voice_models

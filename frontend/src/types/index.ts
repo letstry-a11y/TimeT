@@ -106,6 +106,8 @@ export interface TimeLog {
   status?: TimeLogStatus;
   start_time: string;
   end_time?: string;
+  original_start_time?: string | null;
+  original_end_time?: string | null;
   duration_minutes?: number;
   note?: string;
   tags?: string;
