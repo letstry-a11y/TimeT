@@ -1,2 +1,3 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+frontend/public/audio/recorder*.js text eol=lf

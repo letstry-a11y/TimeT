@@ -65,7 +65,7 @@ export async function recordVoice(signal: AbortSignal): Promise<AudioCapture> {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
     if (signal.aborted) throw new Error("cancelled");
     await resumed;
-    await context.audioWorklet.addModule("/audio/recorder.js");
+    await context.audioWorklet.addModule(process.env.NEXT_PUBLIC_RECORDER_PATH!);
     if (signal.aborted) throw new Error("cancelled");
     const source = context.createMediaStreamSource(stream);
     node = new AudioWorkletNode(context, "journal-recorder");

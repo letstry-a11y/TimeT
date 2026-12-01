@@ -1,6 +1,5 @@
 from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
-from uuid import UUID
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 from app.crud.timelog import to_naive_utc

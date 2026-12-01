@@ -96,6 +96,28 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Extract metadata (tags, labels) for private speech
+        id: meta-speech
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-speech
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Build and push private speech image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./docker/Dockerfile.speech
+          push: true
+          tags: ${{ steps.meta-speech.outputs.tags }}
+          labels: ${{ steps.meta-speech.outputs.labels }}
+          cache-from: type=gha,scope=speech
+          cache-to: type=gha,scope=speech,mode=max
+
   # Optional: Deploy to server (uncomment and configure)
   # deploy:
   #   needs: build-and-push

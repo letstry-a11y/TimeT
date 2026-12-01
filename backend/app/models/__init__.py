@@ -6,6 +6,7 @@ from app.models.time_log import TimeLog, TimeLogType
 from app.models.journal import DailyActivity, GoalReward, JournalAvailability, ReviewSnapshot
 from app.models.conversation import ConversationMessage
 from app.models.knowledge import KnowledgeNode, KnowledgeSource
+from app.models.deliverable import Deliverable, DeliverableChange, HabitCadence
 
 __all__ = [
     "User",
@@ -25,6 +26,7 @@ __all__ = [
     "ConversationMessage",
     "KnowledgeNode",
     "KnowledgeSource",
+    "Deliverable",
+    "DeliverableChange",
+    "HabitCadence",
 ]
-
-from app.models.deliverable import Deliverable, DeliverableChange, HabitCadence

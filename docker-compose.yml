@@ -1,5 +1,3 @@
-version: '3.8'
-
 # TimeTracker Docker 部署 (SQLite 模式)
 # 使用方法: docker-compose up -d --build
 

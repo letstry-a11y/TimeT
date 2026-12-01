@@ -7,7 +7,7 @@ services:
       - timetracker_network
       - dictation
   dictation:
-    image: timet-whisper:1.9.5
+    image: ${TIMET_SPEECH_IMAGE:-timet-whisper:1.9.5}
     build:
       context: .
       dockerfile: docker/Dockerfile.speech
@@ -33,4 +33,5 @@ networks:
 
 volumes:
   dictation_models:
+    external: true
     name: timetracker_voice_models

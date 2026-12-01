@@ -71,7 +71,6 @@ async def update_goal_accumulated_hours(
     total_hours = await timelog_crud.get_total_hours_for_goal(db, goal_id)
 
     # Get the goal
-    from sqlalchemy import or_, select
     from app.models.goal import Goal
 
     result = await db.execute(select(Goal).where(Goal.id == goal_id))
