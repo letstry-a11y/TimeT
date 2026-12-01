@@ -17,6 +17,12 @@ services:
   frontend:
     image: ${QA_WEB_IMAGE:-timet-acceptance-nginx:local}
     build: {context: ., dockerfile: docker/Dockerfile.frontend}
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /usr/share/nginx/html/conversation.html && wget -q -T 3 -O /dev/null http://127.0.0.1/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
     ports: ["127.0.0.1:${TIMET_QA_PORT:-18086}:80"]
     networks: [private, edge]
     depends_on:

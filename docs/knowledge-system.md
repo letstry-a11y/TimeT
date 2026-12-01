@@ -43,6 +43,8 @@ python3 agent-tools/scripts/knowledge.py --container knowledge export --id NODE_
 
 ## 私有听写部署
 
+首次部署在本机环境设置独立的 `SECRET_KEY`。启用外部 Agent 时，配置 `HERMES_API_KEY` 和该账号的 `HERMES_USER_EMAIL`。已有部署沿用保管的密钥和账号映射。
+
 文本和知识功能运行在主 Compose 的 Nginx 与 FastAPI 上。启用听写时，在独立的内部网络运行 whisper.cpp 服务，模型保存在 TimeTracker 专用的只读挂载卷。每次听写最长一分钟。
 
 先准备多语言模型 `ggml-small-q5_1.bin`。安装脚本校验固定的 SHA-256，并在校验成功后原子替换模型文件。[模型固定版本](https://huggingface.co/ggerganov/whisper.cpp/blob/f281eb45af861ab5e5297d23694b7d46e090c02c/ggml-small-q5_1.bin)
@@ -55,6 +57,12 @@ docker compose -f docker-compose.yml -f docker-compose.voice.yml up -d --build -
 ```
 
 主 Compose 默认使用本机构建的镜像 `timet-backend:latest` 和 `timet-nginx:latest`。可用 `TIMET_BACKEND_IMAGE` 和 `TIMET_WEB_IMAGE` 选择已验收的发布镜像。模型容器没有宿主机端口。录音和模型转写过程使用内存，发送后的文字进入自己的对话历史。
+
+## 部署前备份与恢复验证
+
+1. 保留当前和待发布镜像的版本标签与摘要。备份时，用一次性容器只读挂载整个 SQLite 数据目录，让同一连接能看到数据库及其 `-wal`、`-shm`。用 Python 的 `sqlite3.Connection.backup()` 把已提交事务在线备份到独立位置的新文件。单独复制主库会漏掉尚在 WAL 中的提交。限制备份文件权限，并保存 `PRAGMA integrity_check` 返回的 `ok` 和文件 SHA-256。
+2. 恢复验收只用合成数据，另建空 Docker 卷。先核对备份 SHA-256，再在后端停止的状态下写入新卷并复核散列。目标卷非空就中止，禁止覆盖活库或将正式卷挂到验收实例。用指定版本镜像启动独立后端。
+3. 通过该实例的认证 API 检查日手帐、原计划、心得来源与复盘归档。例如，原计划 45 分钟、实际 35 分钟，应能从一条记录双向查回心得，周复盘只计 35 分钟。重启后再核对一次，按本次演练的名称清理容器和卷。卷和文件操作仅用于备份与离线恢复，正式业务数据仍通过 Docker API 查询。
 
 ## 验收
 
