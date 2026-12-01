@@ -283,6 +283,22 @@ async function main() {
     assert.equal(selected.length, 1);
     assert.equal(selected[0].source_id, source.id);
     console.log('PASS dated conversation → numbered original → approved lesson linked to the selected time');
+    const historical = await request('timelogs', 'POST', {goal_id: goal.id, start_time: '2025-11-29T00:00:00Z',
+      end_time: '2025-11-29T00:30:00Z', note: 'Reading: Learning by Doing'});
+    await goto('/knowledge?view=books');
+    await click('a[href*="compose=reading-history"]');
+    await wait('document.querySelector("textarea")?.value.includes("从历史阅读记录找书")');
+    await click('.chat-send');
+    await wait('document.querySelector(".chat-turn:last-of-type .chat-reply")?.innerText.includes("Learning by Doing")');
+    await send('第一本');
+    assert.deepEqual(await request('knowledge/nodes?kind=book&q=Learning%20by%20Doing'), []);
+    await send('确认加入书架，在读');
+    const foundBooks = await request('knowledge/nodes?kind=book&q=Learning%20by%20Doing');
+    assert.equal(foundBooks.length, 1);
+    assert.equal(foundBooks[0].book_status, 'reading');
+    const bookOriginals = await request('knowledge/nodes/' + foundBooks[0].id + '/sources');
+    assert.equal(bookOriginals[0].source_id, historical.id);
+    console.log('PASS historical title → preview → explicit book status → original reading session');
     await request('goals/' + goal.id, 'PUT', {status: 'completed'});
     await goto('/goals?year=2025');
     await click('#rewards a[href*="compose=rewards"]');

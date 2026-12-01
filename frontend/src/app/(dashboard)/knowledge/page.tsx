@@ -332,6 +332,9 @@ function KnowledgeBrowser() {
   const path = nodeListApi + (filters ? "&" + filters : "");
   const tree = view === "tree" && !q && !hasSource && !goalScoped && !period && !kindFilter;
   const conversation = "/conversation?intent=knowledge" + (hasSource ? "&source_type=" + sourceType + "&source_id=" + sourceId : "");
+  const bookshelf = view === "books" && !hasSource && !goalScoped && !period && !invalidScope && !q && !status;
+  const chatHref = conversation + (hasSource ? "&compose=extract" : bookshelf ? "&compose=reading-history" : "");
+  const chatLabel = bookshelf ? (zh ? "从阅读记录找书" : "Find books in past reading") : (zh ? "对话记知识" : "Capture in chat");
   const back = knowledgeLink(params, { node: null });
   const scopeLabel = invalidScope ? (zh ? "筛选链接无效" : "Invalid filter link")
     : hasSource ? (zh ? "来自这条记录的知识" : "Knowledge from this entry")
@@ -344,7 +347,7 @@ function KnowledgeBrowser() {
   }
   return <BrowserContext.Provider value={{ zh, revision, params, selected }}><div lang={zh ? "zh-CN" : "en"} className={"journal-page kn-page" + (selected ? " kn-has-detail" : "")}>
     <header className="kn-header"><div><h1>{zh ? "知识库" : "Knowledge"}</h1><p>{zh ? "按主题查阅读过的书和积累的经验。" : "Explore books and insights by topic."}</p></div>
-      <Link className="kn-chat" href={conversation + (hasSource ? "&compose=extract" : "")}><MessageCircle size={17} />{zh ? "对话记知识" : "Capture in chat"}</Link>
+      <Link className="kn-chat" href={chatHref}><MessageCircle size={17} />{chatLabel}</Link>
     </header>
     <div className="kn-layout"><section ref={listRef} tabIndex={-1} className="kn-panel kn-browser" aria-label={zh ? "浏览知识" : "Browse knowledge"}>
       <form className="kn-search" role="search" onSubmit={search}><Search size={18} aria-hidden="true" /><input aria-label={zh ? "搜索书名、作者或正文" : "Search titles, authors or contents"} placeholder={zh ? "搜索书名、作者或正文" : "Search titles, authors or contents"} value={input} maxLength={SEARCH_LIMIT} onChange={e => setInput(e.target.value)} />

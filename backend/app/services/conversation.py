@@ -13,7 +13,7 @@ from app.models.journal import DailyActivity
 from app.models.knowledge import KnowledgeNode
 from app.models.time_log import TimeLog
 from app.schemas.conversation import MessageHistory, MessageIn, MessageOut, MessageReply
-from app.services import conversation_english, conversation_goal_knowledge, conversation_goals, conversation_knowledge, conversation_reflection, conversation_reviews, conversation_rewards, conversation_time, knowledge
+from app.services import conversation_book_history, conversation_english, conversation_goal_knowledge, conversation_goals, conversation_knowledge, conversation_reflection, conversation_reviews, conversation_rewards, conversation_time, knowledge
 from app.services.journal import lock_journal_user
 
 
@@ -85,6 +85,9 @@ async def interpret(db, user_id, command, previous):
             msg = ("The selected item differs from the turn you replied to. Select the intended item again."
                    if conversation_english.is_english(text) else "当前所选条目与回复引用不同。请重新选中要操作的条目。")
             return MessageReply(status="clarify", message=msg)
+    books = await conversation_book_history.respond(db, user_id, text, command, pending)
+    if books is not None:
+        return await remember_revision(db, user_id, books)
     if (pending and pending.get("flow") == "reflection"
             and text.strip().rstrip("。.!！").casefold() in conversation_reflection.CANCEL):
         return await conversation_reflection.continue_draft(db, user_id, command, pending, "cancel")

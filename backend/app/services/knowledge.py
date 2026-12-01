@@ -227,6 +227,34 @@ async def list_source_candidates(db: AsyncSession, user_id: UUID, *, from_day: d
     return [_source_view(row.source_type, row.source_id, row) for row in rows]
 
 
+def shelved_sources(owner, typ):
+    # Insights may cite a reading before its book is added. Only a book link settles discovery.
+    return select(KnowledgeSource.source_id).join(KnowledgeNode, KnowledgeNode.id == KnowledgeSource.node_id).where(
+        KnowledgeNode.user_id == owner, KnowledgeNode.kind == "book", KnowledgeSource.source_type == typ)
+
+
+async def reading_history_rows(db, user_id, *, cutoff, after=None, limit=65):
+    """Scan a bounded window of title-like notes in stable newest-first order."""
+    parts = []
+    for typ in ("timelog", "activity"):
+        model = _source_model(typ)
+        note = func.lower(func.trim(model.note))
+        prefixes = ("read%", "阅读%", "读%", "看书%")
+        parts.append(_source_rows(typ, user_id, cutoff).where(
+            model.id.not_in(shelved_sources(user_id, typ)), note.not_in(("read", "reading", "阅读", "读书", "读", "看书")), func.length(note) <= 340,
+            or_(*(note.like(pattern) for pattern in prefixes))))
+    rows = union_all(*parts).subquery()
+    c = rows.c
+    stmt = select(rows)
+    if after:
+        stamp, typ, original = datetime.fromisoformat(after[0]), after[1], UUID(after[2])
+        stmt = stmt.where(or_(c.start_time < stamp,
+            and_(c.start_time == stamp, c.source_type > typ),
+            and_(c.start_time == stamp, c.source_type == typ, c.source_id > original)))
+    result = await db.execute(stmt.order_by(c.start_time.desc(), c.source_type, c.source_id).limit(limit))
+    return [_source_view(row.source_type, row.source_id, row) for row in result]
+
+
 def _link(db, node, source_type, source_id):
     db.add(KnowledgeSource(node_id=node.id, source_type=source_type, source_id=source_id))
     if not node.source_count:
