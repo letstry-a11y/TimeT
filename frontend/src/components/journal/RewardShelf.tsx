@@ -1,11 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Award, Gift } from "lucide-react";
 import toast from "react-hot-toast";
 import { Goal } from "@/types";
 import { useTranslation } from "@/i18n";
 import api from "@/lib/api";
 import { Reward, useJournal } from "@/lib/journal";
+import { useTimeTrackerChanges } from "@/lib/useTimeTrackerChanges";
 
 export default function RewardShelf({
   goals,
@@ -18,6 +20,7 @@ export default function RewardShelf({
 }) {
   const { isZh: zh } = useTranslation();
   const { data, error, reload } = useJournal<Reward[]>("rewards?year=" + year);
+  useTimeTrackerChanges(["goals"], reload);
   const [goal, setGoal] = useState("");
   const [reward, setReward] = useState("");
   const [outcome, setOutcome] = useState("");
@@ -62,6 +65,9 @@ export default function RewardShelf({
           "After confirming a goal is complete, choose a reward and keep a note of what you accomplished.",
         )}
       </p>
+      {!!choices.length && <Link className="text-link inline-flex items-center py-2" href={"/conversation?compose=rewards&year=" + year}>
+        {words("在对话中选奖励", "Choose a reward in chat")}
+      </Link>}
       {error ? (
         <button className="text-link" onClick={reload}>
           {words("重新读取奖励", "Reload rewards")}

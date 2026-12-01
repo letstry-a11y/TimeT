@@ -7,16 +7,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
-from app.crud.goal import get_goal
 from app.db.session import get_db
-from app.models.goal import Goal, GoalStatus
-from app.models.journal import DailyActivity, GoalReward, JournalAvailability, ReviewSnapshot
+from app.models.journal import DailyActivity, JournalAvailability, ReviewSnapshot
 from app.models.user import User
 from app.schemas.journal import ActivityInput, Anchor, ArchiveInput, Availability, Period, RewardInput
 from app.services.journal import (
     DAY, assert_free_interval, availability_start, day_summary, entries_between,
-    local_day, lock_journal_user, midnight_utc, period_window,
+    lock_journal_user, midnight_utc, period_window,
 )
+from app.services.goal_rewards import list_rewards, reward_goal, stage_reward
 from app.services.review_archives import latest_version, stage_archive
 from app.services.reviews import build_review, focus_options
 
@@ -79,43 +78,21 @@ async def delete_activity(activity_id: UUID, db: AsyncSession = Depends(get_db),
     return Response(status_code=204)
 
 
-def reward_view(row, title):
-    return {"goal_id": row.goal_id, "title": title, "reward": row.reward,
-            "outcome": row.outcome, "day": local_day(row.created_at)}
-
-
 @router.get("/rewards")
 async def get_rewards(year: int | None = None, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
-    stmt = select(GoalReward, Goal.title).join(Goal, Goal.id == GoalReward.goal_id).where(
-        GoalReward.user_id == user.id, Goal.user_id == user.id)
-    if year is not None:
-        stmt = stmt.where(Goal.year == year)
-    rows = await db.execute(stmt.order_by(GoalReward.created_at.desc(), GoalReward.goal_id))
-    return [reward_view(reward, title) for reward, title in rows]
+    return await list_rewards(db, user.id, year)
 
 
 @router.put("/rewards/{goal_id}")
 async def claim_reward(goal_id: UUID, body: RewardInput, db: AsyncSession = Depends(get_db),
                        user: User = Depends(get_current_user)):
-    goal = await get_goal(db, goal_id, user.id)
+    await lock_journal_user(db, user.id)
+    goal = await reward_goal(db, user.id, goal_id)
     if goal is None:
         raise HTTPException(404, "Goal not found")
-    existing = await db.get(GoalReward, goal_id)
-    if existing:
-        return reward_view(existing, goal.title)
-    if goal.status != GoalStatus.COMPLETED:
-        raise HTTPException(409, "Confirm completion of this goal first")
-    title = goal.title
-    reward = GoalReward(goal_id=goal_id, user_id=user.id, **body.model_dump())
-    db.add(reward)
-    try:
-        await db.commit()
-    except IntegrityError:
-        await db.rollback()
-        reward = await db.get(GoalReward, goal_id)
-        if reward is None:
-            raise HTTPException(409, "Goal changed, reload and try again") from None
-    return reward_view(reward, title)
+    view, _ = await stage_reward(db, goal, body)
+    await db.commit()
+    return view
 
 
 def archive_header(row):

@@ -68,11 +68,13 @@ function Chat({ account, query }: { account: string; query: string }) {
   const reviewStart = compose === "review" && periods.includes(period) && /^\d{4}-\d{2}-\d{2}$/.test(day)
     ? (zh ? "查看 " + day + " 所在" + (period === "five_year" ? "五年周期" : periodName(period, true)) + "的复盘" :
       "Review the " + (period === "five_year" ? "five-year period" : period) + " of " + day) : "";
+  const rewardYear = compose === "rewards" && /^[1-9]\d{3}$/.test(search.get("year") || "") ? search.get("year") : null;
   const bookTemplate = zh ? "添加书《》" : "Add a book: “”";
   const topicTemplate = zh ? "建立主题 " : "Create topic ";
   const initialText = compose === "book" ? bookTemplate : compose === "topic" ? topicTemplate :
-    compose === "extract" ? words("从这条记录提炼一条经验", "Reflect on this record") : reviewStart;
-  const [key] = useState(() => "timet-chat:" + account + ":" + (origin.context_node_id || "") + ":" + (origin.context_source_id || "") + ":" + (compose || "") + (reviewStart ? ":" + period + ":" + day : ""));
+    compose === "extract" ? words("从这条记录提炼一条经验", "Reflect on this record") :
+    rewardYear ? words("查看 " + rewardYear + " 年可领取奖励的目标", "Show reward-eligible goals for " + rewardYear) : reviewStart;
+  const [key] = useState(() => "timet-chat:" + account + ":" + (origin.context_node_id || "") + ":" + (origin.context_source_id || "") + ":" + (compose || "") + (reviewStart ? ":" + period + ":" + day : rewardYear ? ":" + rewardYear : ""));
   const [draft, setDraft] = useState<Draft>(() => {
     try {
       const cached = JSON.parse(sessionStorage.getItem(key) || "null");
