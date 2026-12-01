@@ -14,6 +14,7 @@ from app.models.knowledge import KnowledgeNode
 from app.models.time_log import TimeLog
 from app.schemas.conversation import MessageHistory, MessageIn, MessageOut, MessageReply
 from app.services import conversation_book_history, conversation_english, conversation_goal_knowledge, conversation_goals, conversation_knowledge, conversation_reflection, conversation_reviews, conversation_rewards, conversation_time, knowledge
+from app.services import conversation_recall
 from app.services.journal import lock_journal_user
 
 
@@ -117,6 +118,8 @@ async def interpret(db, user_id, command, previous):
         reply = await conversation_goal_knowledge.respond(db, user_id, text, pending)
     if reply is None:
         reply = await conversation_reviews.respond(db, user_id, text, command, pending)
+    if reply is None:
+        reply = await conversation_recall.respond(db, user_id, text, pending, context)
     if reply is None:
         reply = await conversation_reflection.respond(db, user_id, text, command, recent, pending)
     if reply is None:

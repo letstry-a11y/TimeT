@@ -283,6 +283,16 @@ async function main() {
     assert.equal(selected.length, 1);
     assert.equal(selected[0].source_id, source.id);
     console.log('PASS dated conversation → numbered original → approved lesson linked to the selected time');
+    await send('之前关于复述有哪些心得？');
+    const recalled = '.chat-turn:last-of-type .chat-reply';
+    await wait('document.querySelector(' + q(recalled) + ')?.innerText.includes("写完一段就复述一次")');
+    await wait('document.querySelector(' + q(recalled + ' a[href*="#log-' + source.id + '"]') + ')');
+    await click(recalled + ' a[href="/knowledge?node=' + selected[0].id + '"]');
+    await wait('document.querySelector(".kn-detail")?.innerText.includes("写完一段就复述一次")');
+    await click('a[href*="#log-' + source.id + '"]');
+    await wait('document.getElementById(' + q('log-' + source.id) + ')');
+    assert.equal((await request('knowledge/nodes?kind=insight')).length, beforeSaving + 1);
+    console.log('PASS recall a saved lesson in chat → reopen its original words → check the original time entry');
     const historical = await request('timelogs', 'POST', {goal_id: goal.id, start_time: '2025-11-29T00:00:00Z',
       end_time: '2025-11-29T00:30:00Z', note: 'Reading: Learning by Doing'});
     await goto('/knowledge?view=books');
