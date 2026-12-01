@@ -107,8 +107,24 @@ async function main() {
     ({sessionId} = await call("Target.attachToTarget", {targetId: tab.targetId, flatten: true}));
     await call("Fetch.enable", {patterns: [{urlPattern: "*", requestStage: "Request"}]});
     await call("Page.enable");
-    await call("Page.addScriptToEvaluateOnNewDocument", {source: `
-      localStorage.setItem("auth-storage", JSON.stringify({state:{accessToken:"fixture", refreshToken:""},version:0}));
+    const { identifier: fixtureScript } = await call("Page.addScriptToEvaluateOnNewDocument", {source: `
+      if (localStorage.getItem("auth-storage") === null) {
+        localStorage.setItem("auth-storage", JSON.stringify({
+          state: {
+            sessionId: "6d94a69e-232a-43b5-9ecb-42423091d8d2",
+            accessToken: "fixture-access-token",
+            refreshToken: "fixture-refresh-token",
+          },
+          version: 0,
+        }));
+      }
+      window.inReviewPeriod = (kind, day) => {
+        const requested = new URLSearchParams(location.search);
+        const reportLink = document.querySelector('.journal-header a[href*="compose=review"]');
+        const displayed = reportLink && new URL(reportLink.href).searchParams;
+        return location.pathname === "/reviews" && requested.get("kind") === kind &&
+          requested.get("date") === day && displayed?.get("kind") === kind && displayed.get("day") === day;
+      };
       window.section = () => document.querySelector("section[aria-labelledby] ul.action-list")?.parentElement;
       window.toggle = () => section()?.querySelector("button[aria-expanded]");
       window.titles = () => [...(section()?.querySelectorAll("li strong") || [])].map(x => x.textContent);
@@ -121,7 +137,7 @@ async function main() {
     };
     const wait = async expression => {
       for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await pause(50); }
-      throw Error("Not ready: " + expression + "; " + await evaluate("JSON.stringify({url:location.pathname+location.search, first:titles()[0],count:titles().length,focus:document.activeElement?.textContent?.slice(0,40)})"));
+      throw Error("Not ready: " + expression + "; " + await evaluate("JSON.stringify({url:location.pathname+location.search, first:window.titles?.()[0],count:window.titles?.().length,focus:document.activeElement?.textContent?.slice(0,40)})"));
     };
     const key = async (key, code, number) => {
       const params = {key, code, windowsVirtualKeyCode: number};
@@ -185,23 +201,29 @@ async function main() {
     assert.match(await evaluate("section().innerText"), /共 5 项/);
     for (const kind of ["week", "month", "quarter"]) {
       await call("Page.navigate", {url: origin + "/reviews?kind=" + kind + "&date=2025-06-01"});
-      await wait("titles().length === 12");
+      await wait(`inReviewPeriod(${JSON.stringify(kind)}, '2025-06-01') && titles().length === 12`);
       assert.equal(await evaluate("titles()[0] === 'Delivery 1' && !toggle()"), true);
     }
     await evaluate(`localStorage.setItem('language-storage', JSON.stringify({state:{locale:'en-US'},version:0}))`);
     await call("Page.navigate", {url: origin + "/reviews?kind=year&date=2025-11-30"});
-    await wait("toggle()?.textContent === 'Show all'");
+    await wait("inReviewPeriod('year', '2025-11-30') && toggle()?.textContent === 'Show all'");
     assert.match(await evaluate("section().innerText"), /Latest 5 of 73 deliveries/);
     await evaluate("toggle().click()");
     await wait("toggle()?.textContent === 'Show fewer' && titles().length === 73");
     await call("Page.navigate", {url: origin + "/reviews?kind=year&date=2023-06-01"});
-    await wait("titles().length === 1 && titles()[0].length === 200");
+    await wait("inReviewPeriod('year', '2023-06-01') && titles().length === 1 && titles()[0].length === 200");
     assert.match(await evaluate("section().innerText"), /1 delivery\./);
     await call("Emulation.setDeviceMetricsOverride", {width: 320, height: 640, deviceScaleFactor: 1, mobile: true});
     assert.equal(await evaluate("section().querySelector('li').scrollWidth <= section().querySelector('li').clientWidth + 1"), true, "Unbroken 200-character title overflows the mobile card");
     await call("Page.navigate", {url: origin + "/reviews?kind=year&date=2022-06-01"});
-    await wait("document.querySelector('.review-summary') && !section()");
-    console.log("PASS 313 deliveries, mobile layout, keyboard, accessible disclosure, complete Markdown, period and archive switches.", {geometry, expandedHeight});
+    await wait("inReviewPeriod('year', '2022-06-01') && document.querySelector('.review-summary') && !section()");
+    await call("Page.removeScriptToEvaluateOnNewDocument", {identifier: fixtureScript});
+    await evaluate("localStorage.removeItem('auth-storage')");
+    const protectedReview = "/reviews?kind=year&date=2023-06-01";
+    await call("Page.navigate", {url: origin + protectedReview});
+    await wait("location.pathname === '/login' && !!document.querySelector('#email')");
+    assert.equal(await evaluate("new URLSearchParams(location.search).get('next')"), protectedReview);
+    console.log("PASS 313 deliveries, mobile layout, keyboard, accessible disclosure, complete Markdown, period and archive switches, and signed-out redirect.", {geometry, expandedHeight});
   } finally {
     clearTimeout(timeout); browser.kill(); await closed;
     fs.rmSync(profile, {recursive: true, force: true});
