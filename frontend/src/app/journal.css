@@ -657,6 +657,9 @@ details > summary {
 .action-list li {
   margin-top: 5px;
 }
+.review-deliverables {
+  overflow-wrap: anywhere;
+}
 .detail-paper summary {
   display: flex;
   align-items: center;

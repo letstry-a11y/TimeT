@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { Activity, BookOpen, Compass, Flag, Gift } from "lucide-react";
 import { Review, clockMinute, duration, name, dayLabel, stepText } from "@/lib/journal";
@@ -25,6 +25,40 @@ function planningSummary(r: Review, zh: boolean) {
   return zh
     ? `每日可用时段 ${window}。本期已过 ${elapsed} 可用时间，其中已记录 ${recorded}。`
     : `Daily planning window ${window}. This period includes ${elapsed} of elapsed planning time, with ${recorded} recorded within it.`;
+}
+
+const RECENT_DELIVERABLES = 5;
+
+function DeliveredWork({ items, kind, zh }: {
+  items: NonNullable<Review["deliverables"]>; kind: Review["kind"]; zh: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
+  const longPeriod = kind === "year" || kind === "five_year";
+  const canExpand = longPeriod && items.length > RECENT_DELIVERABLES;
+  // The API orders by completion time then ID. Keep its array intact for archive and export.
+  const visible = longPeriod
+    ? items.slice(canExpand && !expanded ? -RECENT_DELIVERABLES : 0).reverse()
+    : items;
+  return (
+    <section className="paper" aria-labelledby={listId + "-title"}>
+      <div className="section-title">
+        <h2 id={listId + "-title"}><Flag size={18} /> {zh ? "本期已交付" : "Delivered this period"}</h2>
+        {canExpand && <button type="button" className="quiet-button" aria-expanded={expanded} aria-controls={listId}
+          onClick={() => setExpanded(!expanded)}>
+          {expanded ? (zh ? "收起" : "Show fewer") : (zh ? "展开全部" : "Show all")}
+        </button>}
+      </div>
+      {longPeriod && <p className="muted">{visible.length < items.length
+        ? (zh ? `最近 ${visible.length} 项，共 ${items.length} 项。` : `Latest ${visible.length} of ${items.length} deliveries.`)
+        : (zh ? `共 ${items.length} 项。` : `${items.length} ${items.length === 1 ? "delivery" : "deliveries"}.`)}</p>}
+      <ul id={listId} className="action-list review-deliverables">
+        {visible.map((item) => (
+          <li key={item.id}><strong>{item.title}</strong>{" · "}{item.day}{" · "}{item.goal_title}</li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 export default function ReviewBody({ r, zh }: { r: Review; zh: boolean }) {
@@ -196,18 +230,7 @@ export default function ReviewBody({ r, zh }: { r: Review; zh: boolean }) {
         {r.knowledge.books + r.knowledge.insights > r.knowledge.items.length &&
           <small>{zh ? `显示最近 ${r.knowledge.items.length} 条。` : `Showing the latest ${r.knowledge.items.length} items.`}</small>}
       </section>}
-      {!!r.deliverables?.length && (
-        <section className="paper">
-          <h2><Flag size={18} /> {words("本期已交付", "Delivered this period")}</h2>
-          <ul className="action-list">
-            {r.deliverables.map((item) => (
-              <li key={item.id}>
-                <strong>{item.title}</strong>{" · "}{item.day}{" · "}{item.goal_title}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {!!r.deliverables?.length && <DeliveredWork key={r.kind + r.start + r.fingerprint} items={r.deliverables} kind={r.kind} zh={zh} />}
       <details className="paper detail-paper">
         <summary>
           <Flag size={18} />
