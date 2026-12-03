@@ -1,0 +1,87 @@
+# Optional local Codex connection. Combine with the regular and voice Compose files.
+services:
+  backend:
+    environment:
+      CODEX_BRIDGE_URL: http://codex-bridge:8765
+      CODEX_BRIDGE_TOKEN_FILE: /run/timet-codex/token
+      CODEX_BRIDGE_USER_ID: ${TIMET_CODEX_OWNER_ID:?Set the TimeTracker owner UUID}
+    volumes:
+      - codex_secret:/run/timet-codex:ro
+    networks:
+      - timetracker_network
+      - codex_private
+    depends_on:
+      codex-key:
+        condition: service_completed_successfully
+
+  codex-key:
+    image: ${TIMET_CODEX_IMAGE:-timet-codex-bridge:local}
+    build: ./codex-bridge
+    user: "0:0"
+    read_only: true
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - codex_secret:/keys
+    entrypoint: ["python", "-c"]
+    command:
+      - |
+        import os, secrets, tempfile
+        from pathlib import Path
+        destination = Path('/keys/token')
+        if not destination.exists():
+            with tempfile.NamedTemporaryFile(dir='/keys', delete=False) as stream:
+                stream.write(secrets.token_hex(32).encode())
+                stream.flush()
+                os.fchmod(stream.fileno(), 0o444)
+                os.fsync(stream.fileno())
+            try:
+                os.link(stream.name, destination)
+            except FileExistsError:
+                pass
+            finally:
+                os.unlink(stream.name)
+        if len(destination.read_bytes().strip()) < 32:
+            raise SystemExit('Invalid existing bridge secret')
+
+  codex-bridge:
+    image: ${TIMET_CODEX_IMAGE:-timet-codex-bridge:local}
+    build: ./codex-bridge
+    init: true
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    group_add: ["${TIMET_ATLAS_IPC_GID:?Set the Atlas IPC group ID}"]
+    environment:
+      TIMET_CODEX_BRIDGE_BIND: 0.0.0.0
+      TIMET_CODEX_BRIDGE_TOKEN_FILE: /run/timet-codex/token
+      TIMET_CODEX_PROJECT_IDS: ${TIMET_CODEX_PROJECT_IDS:?Set the allowed local project IDs as a JSON array}
+    networks: [codex_private]
+    depends_on:
+      codex-key:
+        condition: service_completed_successfully
+    volumes:
+      - codex_secret:/run/timet-codex:ro
+      - codex_state:/data
+      - type: bind
+        source: ${TIMET_ATLAS_LIVE_DIR:?Set the Atlas live snapshot folder}
+        target: /atlas/live
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${TIMET_ATLAS_IPC_DIR:?Set the Atlas chat IPC folder}
+        target: /atlas/control
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${TIMET_ATLAS_IPC_DIR}/requests
+        target: /atlas/control/requests
+        bind: {create_host_path: false}
+
+networks:
+  codex_private: {internal: true}
+volumes:
+  codex_secret: {}
+  codex_state: {}

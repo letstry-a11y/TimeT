@@ -2,6 +2,8 @@
 
 通过[个人对话](https://time.trackinbal.win/conversation)记录时间、计划和心得，在[知识树](https://time.trackinbal.win/knowledge)中查看读过的书及经验来源。操作示例、Agent 接口和私有听写部署见[时间与知识手帐](docs/knowledge-system.md)。
 
+要从手机或网页接着 Mac 上的某条 Codex 聊天输入，可在个人对话中选择「绑定 Codex 聊天」。[使用和配置说明](docs/codex-conversation.md)
+
 A personal time journal built with FastAPI and Next.js. The local Docker stack serves the app through Nginx and keeps SQLite data in the `timetracker_backend_data` volume.
 
 ## Features

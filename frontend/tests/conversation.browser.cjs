@@ -128,6 +128,13 @@ async function main() {
     await wait('location.pathname === "/login" && document.querySelector("#email") && !document.querySelector("button[type=submit]").disabled');
     await type('#email', email); await type('#password', password); await click('button[type=submit]');
     await wait('location.pathname === "/conversation" && document.querySelector(".chat-welcome")');
+    if (process.env.QA_CODEX_ONLY === '1') {
+      await require('./codex-chat.fixture.cjs')({
+        c, ev, click, type, goto, wait, layout, screenshot, intercept: handler => { onPause = handler; },
+      });
+      assert.deepEqual(errors, []);
+      return;
+    }
     await screenshot('conversation-empty');
     const activityDay = '2025-04-11', activityId = randomUUID(), lessonId = randomUUID();
     const activity = {category:'daily', start_time:activityDay+'T01:10:00Z', end_time:activityDay+'T01:35:00Z',

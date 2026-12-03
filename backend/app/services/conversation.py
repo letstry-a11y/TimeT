@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.conversation import ConversationMessage
+from app.models.codex import CodexBinding, CodexMessage
 from app.models.journal import DailyActivity
 from app.models.knowledge import KnowledgeNode
 from app.models.time_log import TimeLog
@@ -156,6 +157,11 @@ async def send(db, user, command: MessageIn) -> MessageOut:
             result = MessageOut.model_validate(existing)
             await db.commit()
             return result
+
+        if await db.get(CodexBinding, user_id) or await db.scalar(select(CodexMessage.id).where(
+            CodexMessage.user_id == user_id, CodexMessage.client_message_id == command.client_message_id
+        )):
+            raise HTTPException(409, "这条对话已连接 Codex，请刷新聊天入口。")
 
         preceding = select(ConversationMessage).where(ConversationMessage.user_id == user_id)
         if command.reply_to_id is not None:

@@ -40,6 +40,8 @@ async def test_version_007_preserves_accounts_and_preexisting_receipts(tmp_path,
             async with factory() as db:
                 earlier = await conversation.send(db, user, message)
         await asyncio.to_thread(migrations.upgrade, config, "007_conversation")
+        # Exercise the current application only after applying its additional tables.
+        await asyncio.to_thread(migrations.upgrade, config, "head")
         async with factory() as db:
             preserved = await db.get(User, user.id)
             assert preserved.email == "existing@example.test"

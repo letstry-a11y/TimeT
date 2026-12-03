@@ -23,6 +23,7 @@ TABLE_TOPICS = {
     "habit_cadences": ("goals", "reviews"), "review_snapshots": ("reviews",),
     "knowledge_nodes": ("knowledge", "reviews"), "knowledge_sources": ("knowledge", "reviews"),
     "conversation_messages": ("conversation",),
+    "codex_bindings": ("conversation",), "codex_messages": ("conversation",),
 }
 _generation = uuid4().hex
 _versions: dict[UUID, dict[str, int]] = {}

@@ -74,3 +74,28 @@
   .chat-bar nav a:not([aria-label]) svg { display: none; }
   .chat-brand { font-size: 16px; }
 }
+
+.chat-start { align-items: center; justify-content: center; gap: 12px; }
+.chat-start button, .chat-binding-dialog p button { color: var(--chat-green); text-decoration: underline; }
+.chat-bound-empty { color: var(--chat-muted); line-height: 1.6; }
+.chat-binding { flex: none; border-bottom: 1px solid var(--chat-line); }
+.chat-binding-trigger { display: flex; gap: 8px; align-items: center; margin: auto; width: min(100%, 780px); min-height: 44px; padding: 4px max(18px, env(safe-area-inset-left)); text-align: left; font-size: 14px; color: var(--chat-green); }
+.chat-binding-trigger svg { flex: none; }
+.chat-binding-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-binding-status { flex: none; margin-left: auto; color: var(--caution); font-size: 12px; }
+.chat-binding-status[data-online="true"] { color: var(--chat-green); }
+.chat-binding-dialog { box-sizing: border-box; position: fixed; inset: 0; margin: auto; width: min(26rem, calc(100% - 24px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--chat-line); border-radius: 16px; padding: 18px; color: var(--chat-ink); background: var(--paper); box-shadow: 0 14px 65px #13251c35; }
+.chat-binding-dialog::backdrop { background: #13251c66; }
+.chat-binding-heading, .chat-binding-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.chat-binding-heading h2 { font-weight: 650; font-size: 19px; }
+.chat-binding-heading button { display: grid; min-width: 44px; min-height: 44px; place-items: center; }
+.chat-binding-dialog label { display: grid; gap: 6px; margin: 12px 0; font-size: 14px; }
+.chat-binding-dialog select { width: 100%; min-width: 0; min-height: 44px; padding: 0 8px; font-size: 16px; border: 1px solid var(--chat-line); border-radius: 8px; background: var(--wash); }
+.chat-binding-dialog p { margin: 12px 0; line-height: 1.5; font-size: 14px; }
+.chat-binding-actions { margin-top: 18px; }
+.chat-binding-actions button { min-height: 44px; padding-inline: 12px; font-size: 14px; }
+.chat-bind-save { margin-left: auto; background: var(--chat-green); color: var(--on-accent); border-radius: 12px; }
+.chat-binding-actions button:disabled { opacity: .55; }
+@media (max-width: 600px) {
+  .chat-binding-dialog { margin: auto auto max(12px, env(safe-area-inset-bottom)); }
+}

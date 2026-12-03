@@ -15,6 +15,8 @@ import { recordVoice, transcribeVoice, AudioCapture } from "@/lib/voice";
 import { ReadAloud, stopReadAloud } from "@/components/journal/ReadAloud";
 import { useTranslation } from "@/i18n";
 import { useAuthStore } from "@/store/auth";
+import { BindingPicker, useChatBinding } from "./CodexBinding";
+import { CodexTurns, useBoundMessages, type CodexTurn } from "./CodexThread";
 import "./conversation.css";
 
 type Context = {
@@ -57,7 +59,10 @@ function RecordingClock() {
   return <time aria-hidden="true">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} / 1:00</time>;
 }
 
-function Chat({ account, query }: { account: string; query: string }) {
+function Chat({ account, query, route }: { account: string; query: string; route: ReturnType<typeof useChatBinding> }) {
+  const binding = route.state?.binding;
+  const boundId = binding?.id;
+  const canSend = !route.unavailable && (!binding || route.state?.online);
   const { isZh: zh } = useTranslation();
   const words = (cn: string, en: string) => zh ? cn : en;
   const [origin] = useState(() => contextOf(new URLSearchParams(query)));
@@ -82,7 +87,7 @@ function Chat({ account, query }: { account: string; query: string }) {
       default: return "";
     }
   }
-  const [key] = useState(() => "timet-chat:" + account + ":" + (origin.context_node_id || "") + ":" + (origin.context_source_id || "") + ":" + (compose || "") + (reviewStart ? ":" + period + ":" + day : rewardYear ? ":" + rewardYear : ""));
+  const [key] = useState(() => "timet-chat:" + account + ":" + (binding ? "codex:" + JSON.stringify([binding.project_id, binding.thread_id]) + ":" : "") + (origin.context_node_id || "") + ":" + (origin.context_source_id || "") + ":" + (compose || "") + (reviewStart ? ":" + period + ":" + day : rewardYear ? ":" + rewardYear : ""));
   const [draft, setDraft] = useState<Draft>(() => {
     try {
       const cached = JSON.parse(sessionStorage.getItem(key) || "null");
@@ -119,6 +124,17 @@ function Chat({ account, query }: { account: string; query: string }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const jump = useRef(false);
 
+  const acknowledgeCodex = useCallback((row: CodexTurn) => {
+    if (row.client_message_id !== awaiting.current?.client_message_id) return;
+    awaiting.current = null;
+    jump.current = true;
+    setAnnouncement(row.reply ?? "");
+    setDraft(prev => prev.pending?.client_message_id === row.client_message_id
+      ? { text: "", context: prev.context, pending: null } : prev);
+    setError("");
+  }, []);
+  const codex = useBoundMessages(boundId, draft.pending?.client_message_id, acknowledgeCodex);
+
   useEffect(() => {
     if (compose === "book" && input.current?.value === bookTemplate) {
       input.current.setSelectionRange(bookTemplate.length - 1, bookTemplate.length - 1);
@@ -153,6 +169,7 @@ function Chat({ account, query }: { account: string; query: string }) {
 
   useEffect(() => {
     const ctl = new AbortController();
+    if (boundId) return;
     setHistory("loading");
     api.get<History>(path, { params: { limit: 30 }, signal: ctl.signal }).then(({ data }) => {
       jump.current = true;
@@ -161,7 +178,7 @@ function Chat({ account, query }: { account: string; query: string }) {
       setMore(data.has_more); setHistory("ready");
     }).catch(() => { if (!ctl.signal.aborted) setHistory("error"); });
     return () => ctl.abort();
-  }, [revision, addReceipt]);
+  }, [revision, addReceipt, boundId]);
 
   const syncHistory = useCallback(async () => {
     if (cursor.current === null) return;
@@ -188,13 +205,13 @@ function Chat({ account, query }: { account: string; query: string }) {
       if (!lifetime.current.signal.aborted) setSyncFailed(true);
     } finally { fetchingNew.current = false; }
   }, [addReceipt]);
-  useTimeTrackerChanges(["conversation"], syncHistory);
+  useTimeTrackerChanges(boundId ? [] : ["conversation"], syncHistory);
 
   useEffect(() => {
     if (!jump.current) return;
     jump.current = false;
     end.current?.scrollIntoView({ block: "end" });
-  }, [messages]);
+  }, [messages, codex.items]);
 
   useEffect(() => {
     setNodeTitle("");
@@ -282,7 +299,11 @@ function Chat({ account, query }: { account: string; query: string }) {
 
   const incomplete = !draft.text.trim() || draft.text === bookTemplate || draft.text.trim() === topicTemplate.trim();
   async function send() {
-    if (lock.current || audioTask.current || incomplete) return;
+    if (lock.current || audioTask.current || incomplete || !canSend) return;
+    if (boundId && draft.pending && codex.missing !== draft.pending.client_message_id) {
+      codex.check();
+      return;
+    }
     if (!draft.pending && draft.text.trim().length > 4000) {
       setError(words("请将这条消息缩短到 4000 字以内。", "Keep each message within 4,000 characters.")); return;
     }
@@ -290,8 +311,18 @@ function Chat({ account, query }: { account: string; query: string }) {
     const reference = draft.lastReceipt ?? (!origin.context_node_id && !origin.context_source_id && latest
       ? { id: latest.id, at: latest.created_at } : null);
     const replyTo = reference && Date.now() - Date.parse(reference.at) < 12 * 3600000 ? reference.id : null;
+    const linkedContext = boundId && !draft.pending ? [
+      draft.context.context_node_id ? "/knowledge?node=" + draft.context.context_node_id : "",
+      sourceHref || (sourceId ? sourceType + " " + sourceId : ""),
+    ].filter(Boolean) : [];
+    const text = linkedContext.length
+      ? draft.text.trim() + "\n\nTimeTracker · " + linkedContext.join(" · ")
+      : draft.text.trim();
+    if (!draft.pending && text.length > 4000) {
+      setError(words("消息加上关联记录后超过 4000 字，请缩短文字。", "Shorten your message to leave room for the linked record.")); return;
+    }
     const payload = draft.pending ?? {
-      ...draft.context, text: draft.text.trim(), reply_to_id: replyTo, client_message_id: newRequestId(),
+      ...draft.context, text, reply_to_id: replyTo, client_message_id: newRequestId(),
     };
     const next = { ...draft, pending: payload };
     // Save the request identifier before network I/O so a reload can safely retry it.
@@ -299,17 +330,31 @@ function Chat({ account, query }: { account: string; query: string }) {
     awaiting.current = payload;
     lock.current = true; setAnnouncement(""); setSending(true); setDraft(next); setError("");
     try {
+      if (boundId) {
+        await codex.send(payload.client_message_id, payload.text, lifetime.current.signal);
+        return;
+      }
       const { data } = await api.post<Message>(path, payload, { signal: lifetime.current.signal, timeout: 35000 });
       jump.current = true;
       addReceipt([data]);
     } catch (e) {
       if (!lifetime.current.signal.aborted) {
         const code = axios.isAxiosError(e) ? e.response?.status : undefined;
-        if (code === 422 || code === 409 || code === 404) {
+        if (boundId && code === 503) {
+          codex.discardReservation(payload.client_message_id);
+          awaiting.current = null;
+          setDraft(prev => ({ ...prev, pending: null }));
+          setError(words("本机暂不可用，草稿已保留。连接恢复后点发送。", "The Mac is unavailable. Your draft is here. Send when reconnected."));
+          void route.refresh();
+        } else if (code === 422 || code === 409 || code === 404 || code === 403) {
           awaiting.current = null;
           setDraft((prev) => ({ ...prev, pending: null }));
-          setError(words("内容或关联对象需要核对，请编辑后发送。", "Check the message and its context before sending again."));
-        } else setError(words("还没收到回执。重试会核对同一条消息。", "No receipt yet. Retry to check the same message."));
+          if (code === 409 || code === 403) void route.refresh();
+          setError(words("请核对当前聊天和消息内容后再发送。", "Check the current chat and your message before sending again."));
+        } else {
+          if (boundId) codex.check();
+          setError(words("还没收到回执。正在核对同一条消息。", "No receipt yet. Checking the same message."));
+        }
       }
     } finally {
       lock.current = false;
@@ -336,6 +381,19 @@ function Chat({ account, query }: { account: string; query: string }) {
   const microphone = voice === "request" ? words("等待麦克风", "Waiting for microphone") :
     voice === "recording" ? words("停止并转写", "Stop and transcribe") :
     voice === "transcribing" ? words("正在转写", "Transcribing") : words("语音输入", "Dictate");
+  const verifyingReceipt = Boolean(boundId && draft.pending && codex.missing !== draft.pending.client_message_id);
+  function composerHint() {
+    if (!canSend) {
+      if (binding && route.state?.host_online && !route.unavailable && !route.state.online) {
+        return words("当前聊天不可用，点上方聊天名称重新选择。", "This chat is unavailable. Tap its name above to choose another.");
+      }
+      return words("连接恢复后，点 ↑ 发送草稿。", "When reconnected, tap ↑ to send your draft.");
+    }
+    if (sending) return words("正在核对并处理…", "Checking your message…");
+    if (verifyingReceipt) return words("正在核对回执…", "Checking the receipt…");
+    if (draft.pending) return words("还未查到回执，可点 ↑ 重试同一条消息。", "No receipt yet. Tap ↑ to retry the same message.");
+    return words("语音转成草稿，核对后点 ↑ 发送。", "Dictation creates a draft. Review it, then tap ↑ to send.");
+  }
   return (
     <div className="chat-shell">
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
@@ -343,12 +401,20 @@ function Chat({ account, query }: { account: string; query: string }) {
         <nav><Link href="/dashboard"><CalendarDays size={16}/>{words("今日", "Today")}</Link><Link href="/knowledge"><BookOpen size={16}/>{words("知识树", "Library")}</Link>
           <Link href="/dashboard" onClick={() => { cancelVoice(); stopReadAloud(); }} aria-label={words("关闭对话，回到今日手帐", "Close conversation and open journal")}><X size={20}/></Link></nav>
       </header>
+      {route.state && <BindingPicker state={route.state} unavailable={route.unavailable} zh={zh} accept={route.accept} refresh={route.refresh}/>}
       <div ref={list} className="chat-scroll" onScroll={() => {
         const scroll = list.current;
         if (scroll && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 50) setUnseen(false);
       }}>
         <div className="chat-thread">
-          <h1>{words("记录对话", "Journal conversation")}</h1>
+          <h1 className={binding ? "sr-only" : undefined}>{binding ? binding.thread_name : words("记录对话", "Journal conversation")}</h1>
+          {binding ? <>
+            {codex.failed && <p role="alert">{words("暂时读不到聊天回执。", "Chat receipts are unavailable.")} <button onClick={codex.check}>{words("再查一次", "Check again")}</button></p>}
+            {codex.loaded && !codex.items.length && !codex.failed && <p className="chat-bound-empty">
+              {words("从这里发送的消息和 Codex 回复会显示在下方。", "Messages sent here and their Codex replies will appear below.")}
+            </p>}
+            <CodexTurns items={codex.items} zh={zh} speakingDisabled={voice !== "idle"}/>
+          </> : <>
           {history === "loading" && <p role="status">{words("正在读取对话…", "Loading conversation…")}</p>}
           {history === "error" && <p role="alert">{words("暂时读不到历史对话。", "Conversation history is unavailable.")} <button onClick={() => reload((v) => v + 1)}>{words("重试", "Retry")}</button></p>}
           {more && <button className="chat-older" disabled={paging} onClick={older}>{words("查看更早的对话", "Earlier messages")}</button>}
@@ -376,6 +442,7 @@ function Chat({ account, query }: { account: string; query: string }) {
                 <p>{m.reply.message}</p>{m.reply.links.filter((l) => internal.test(l.href)).map((l) => <Link key={l.href + l.label} href={l.href}>{l.label}</Link>)}</div>
             </article>;
           })}
+          </>}
           <div ref={end}/>
         </div>
       </div>
@@ -394,18 +461,27 @@ function Chat({ account, query }: { account: string; query: string }) {
             placeholder={cn.context_source_id ? words("记一条经验：这次我发现…", "Save a lesson: I noticed…") : words("输入或说出想记录的事…", "Type or dictate a message…")}
             onChange={(e) => { const text = e.target.value; setDraft((d) => ({ ...d, text })); }}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}/>
-          <button type="submit" className="chat-send" disabled={incomplete || sending || voice !== "idle"} aria-label={words("发送消息", "Send message")}><ArrowUp size={21}/></button>
+          <button type="submit" className="chat-send" disabled={incomplete || sending || voice !== "idle" || !canSend} aria-label={verifyingReceipt ? words("核对回执", "Check receipt") : words("发送消息", "Send message")}><ArrowUp size={21}/></button>
         </div>
-        <p className="chat-hint">{sending ? words("正在核对并处理…", "Checking your message…") : draft.pending ? words("等待回执，可再次点击发送。", "Awaiting receipt. Send again to retry.") : words("语音转成草稿，核对后点 ↑ 发送。", "Dictation creates a draft. Review it, then tap ↑ to send.")}</p>
+        <p className="chat-hint">{composerHint()}</p>
       </form></footer>
     </div>
   );
 }
 
+function AccountConversation({ account, query }: { account: string; query: string }) {
+  const route = useChatBinding();
+  const { isZh } = useTranslation();
+  if (!route.state) return <div className="chat-shell chat-start" role="status">
+    {route.unavailable ? <>{isZh ? "暂时无法确认当前聊天。" : "The current chat could not be verified."}<button onClick={route.refresh}>{isZh ? "重新连接" : "Reconnect"}</button></> : (isZh ? "正在打开对话…" : "Opening conversation…")}
+  </div>;
+  return <Chat key={query + ":" + (route.state.binding?.id ?? "journal")} account={account} query={query} route={route}/>;
+}
+
 function Conversation() {
   const userId = useAuthStore((s) => s.user?.id);
   const query = useSearchParams().toString();
-  return userId ? <Chat key={userId + query} account={userId} query={query}/> : null;
+  return userId ? <AccountConversation key={userId} account={userId} query={query}/> : null;
 }
 
 export default function ConversationPage() {

@@ -1,0 +1,44 @@
+# 在 TimeTracker 里使用本机 Codex 聊天
+
+在电脑或 iPhone 浏览器登录[个人对话](https://time.trackinbal.win/conversation)，点「绑定 Codex 聊天」，依次选择项目、聊天和「绑定此聊天」。同一账户在其他设备打开页面时，会看到相同的选择。点当前聊天名称可切换或解除绑定。
+
+输入文字或使用麦克风，核对草稿后点发送。消息进入所选 Mac 聊天，网页显示对应轮次的回复。网页历史列出经 TimeTracker 发送的轮次。业务记录仍由聊天中的 Agent 按项目规则创建。对于回复引用的 `#log-UUID`，后端按登录账户回读记录，并生成指向实际日期和条目的链接。
+
+Mac 离线时，保留当前浏览器标签页，恢复连接后手动发送草稿。网络在发送过程中断开时，页面按原消息编号核对回执。需要桌面批准时，请在 Mac 的原聊天处理。切换目标前，以输入框上方的项目和聊天名为准。
+
+## Mac 和 Docker 的配置
+
+本机需要运行 AgentsUse 星图的实时采集和聊天桥。TimeTracker 的专用适配器使用星图的项目清单和本机请求目录。只有下列配置指定的 TimeTracker 用户和本地项目可使用连接。Codex 的账户和桌面审批沿用现有 Mac 环境。
+
+在仓库根目录准备被 Git 忽略的 `.env.codex.local`。使用本机实际值。
+
+| 配置项 | 值的来源 |
+| --- | --- |
+| `TIMET_CODEX_OWNER_ID` | 正式 Docker TimeTracker 中本人账户的 `GET /api/v1/users/me` 返回的 `id` |
+| `TIMET_CODEX_PROJECT_IDS` | 星图本机快照中允许使用的 `project_id`，以 JSON 数组保存，例如 `'["project-id"]'` |
+| `TIMET_ATLAS_LIVE_DIR` | 星图的 `live` 目录，包含 `health.json` 和 `snapshot.json` |
+| `TIMET_ATLAS_IPC_DIR` | 星图的本机聊天目录，包含 `status.json`、`jobs` 和 `requests` |
+| `TIMET_ATLAS_IPC_GID` | 有权读写请求目录的本机群组 ID，在 Mac 上可用 `stat -f %g 路径/requests` 查看 |
+
+在已启用语音的部署上运行：
+
+```sh
+docker compose --env-file .env --env-file .env.codex.local \
+  -f docker-compose.yml -f docker-compose.voice.yml -f docker-compose.codex.yml \
+  up -d --build --wait
+```
+
+保留部署原有的 Compose 项目名和覆盖文件。桥接服务只接入 Docker 私有网络，后端与它通过单独卷内生成的密钥通信。适配器只对星图的 `requests` 子目录具有写入权限。首次读取正常快照时固定本机账户身份，之后身份或快照不匹配会显示离线。投递凭据和回执卷随容器重建保留。
+
+## 验证
+
+1. 登录本人账户，选择目标。第二台设备打开同一页面后核对项目和聊天名称。
+2. 发送一句测试文字，在 Mac 的同一聊天打开并核对原文与回复。刷新手机页面，确认只有一条。
+3. 做实际记时测试时，请用真实活动。确认返回的「查看记录」打开正确的时间段。用于开发验收的阅读示例在隔离数据库中运行。
+
+在具有后端依赖的 Python 环境中，从仓库根目录运行以下两项检查。联测使用临时 SQLite 与临时星图目录，仅模拟 Mac 工作者的回应。
+
+```sh
+python -m unittest discover -s codex-bridge
+python test/codex-roundtrip.py
+```

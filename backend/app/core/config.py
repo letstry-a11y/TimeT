@@ -18,6 +18,11 @@ class Settings(BaseSettings):
 
     SPEECH_SERVICE_URL: str = ""
 
+    CODEX_BRIDGE_URL: str = ""
+    CODEX_BRIDGE_TOKEN: str = ""
+    CODEX_BRIDGE_TOKEN_FILE: str = ""
+    CODEX_BRIDGE_USER_ID: str = ""
+
     # Database
     DATABASE_URL: str
     DATABASE_URL_SYNC: str = ""
