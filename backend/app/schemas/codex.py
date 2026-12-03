@@ -38,6 +38,7 @@ class BindingState(BaseModel):
     enabled: bool
     host_online: bool
     online: bool
+    unavailable_reason: Literal["inbox_unavailable"] | None = None
     binding: Binding | None
 
 

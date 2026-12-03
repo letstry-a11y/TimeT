@@ -27,6 +27,10 @@ async def verify(root):
     live.mkdir()
     for directory in ("requests", "jobs"):
         (control / directory).mkdir(parents=True)
+    # Two container mount points expose the same host inbox. The bridge must use
+    # its configured writable view and verify that Atlas can see its marker.
+    inbox = root / "mounted-inbox"
+    inbox.symlink_to(control / "requests", target_is_directory=True)
 
     now = datetime.now(timezone.utc)
     (control / "status.json").write_text(json.dumps(dict(version=1, online=True,
@@ -37,7 +41,7 @@ async def verify(root):
         projects=[dict(host_id="local", project_id=project, label="QA")],
         chats=[dict(host_id="local", project_id=project, thread_id=thread, cwd="/qa", title="QA chat")]))))
 
-    server = make_server(("127.0.0.1", 0), Adapter(control, live, root / "state", [project]),
+    server = make_server(("127.0.0.1", 0), Adapter(control, live, root / "state", [project], request_dir=inbox),
                          settings.CODEX_BRIDGE_TOKEN)
     runner = Thread(target=server.serve_forever, daemon=True)
     runner.start()
@@ -61,6 +65,15 @@ async def verify(root):
                                   thread_id=thread, expected_binding_id=None))
             command = dict(binding_id=selected["binding"]["id"], client_message_id=str(uuid4()),
                            text="记录 08:00–08:45 阅读")
+            inbox.unlink()
+            state = await call("GET", prefix + "binding")
+            assert state["host_online"] and not state["online"] and state["unavailable_reason"] == "inbox_unavailable"
+            rejected = await client.post(prefix + "messages", json=command)
+            assert rejected.status_code == 503 and rejected.json()["detail"]["code"] == "inbox_unavailable"
+            inbox.symlink_to(control / "requests", target_is_directory=True)
+            assert (await call("GET", prefix + "binding"))["online"]
+            assert not (await call("GET", prefix + "messages", params={"binding_id": command["binding_id"]}))["items"]
+            assert not list((control / "requests").glob("*.json"))
             for _ in range(2):
                 assert (await call("POST", prefix + "messages", json=command))["status"] == "pending"
 
@@ -87,7 +100,7 @@ async def verify(root):
             assert await call("POST", prefix + "messages", json=command) == result
             assert not list((control / "requests").glob("*.json"))
             assert [row["id"] for row in await call("GET", "timelogs")] == [log["id"]]
-            print("PASS: exact chat, one native submission, verified 45-minute record, idempotent reply")
+            print("PASS: unavailable inbox, manual recovery, one native submission, verified record and reply")
     finally:
         server.shutdown()
         runner.join()

@@ -340,11 +340,16 @@ function Chat({ account, query, route }: { account: string; query: string; route
     } catch (e) {
       if (!lifetime.current.signal.aborted) {
         const code = axios.isAxiosError(e) ? e.response?.status : undefined;
-        if (boundId && code === 503) {
+        // Only our typed rejection proves the Mac did not receive this message.
+        // A proxy 503 can also follow a successful dispatch; keep the original ID then.
+        const reason = axios.isAxiosError(e) ? e.response?.data?.detail?.code : undefined;
+        if (boundId && code === 503 && (reason === "inbox_unavailable" || reason === "codex_offline")) {
           codex.discardReservation(payload.client_message_id);
           awaiting.current = null;
           setDraft(prev => ({ ...prev, pending: null }));
-          setError(words("本机暂不可用，草稿已保留。连接恢复后点发送。", "The Mac is unavailable. Your draft is here. Send when reconnected."));
+          setError(reason === "inbox_unavailable"
+            ? words("未发送，草稿已保留。Mac 的聊天发件目录暂时不可写。", "Message not sent. Your draft is saved. The Mac’s chat inbox is not writable.")
+            : words("未发送，草稿已保留。Mac 恢复连接后点发送。", "Message not sent. Your draft is saved. Send when the Mac reconnects."));
           void route.refresh();
         } else if (code === 422 || code === 409 || code === 404 || code === 403) {
           awaiting.current = null;
@@ -383,14 +388,17 @@ function Chat({ account, query, route }: { account: string; query: string; route
     voice === "transcribing" ? words("正在转写", "Transcribing") : words("语音输入", "Dictate");
   const verifyingReceipt = Boolean(boundId && draft.pending && codex.missing !== draft.pending.client_message_id);
   function composerHint() {
+    if (verifyingReceipt) return words("正在核对回执…", "Checking the receipt…");
     if (!canSend) {
+      if (binding && !route.unavailable && route.state?.unavailable_reason === "inbox_unavailable") {
+        return words("Mac 的聊天发件目录暂时不可写。恢复后可手动发送。", "The Mac’s chat inbox is not writable. Send when it becomes available.");
+      }
       if (binding && route.state?.host_online && !route.unavailable && !route.state.online) {
         return words("当前聊天不可用，点上方聊天名称重新选择。", "This chat is unavailable. Tap its name above to choose another.");
       }
       return words("连接恢复后，点 ↑ 发送草稿。", "When reconnected, tap ↑ to send your draft.");
     }
     if (sending) return words("正在核对并处理…", "Checking your message…");
-    if (verifyingReceipt) return words("正在核对回执…", "Checking the receipt…");
     if (draft.pending) return words("还未查到回执，可点 ↑ 重试同一条消息。", "No receipt yet. Tap ↑ to retry the same message.");
     return words("语音转成草稿，核对后点 ↑ 发送。", "Dictation creates a draft. Review it, then tap ↑ to send.");
   }

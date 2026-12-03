@@ -11,7 +11,7 @@ import tempfile
 import threading
 import time
 import uuid
-from contextlib import closing
+from contextlib import closing, contextmanager, suppress
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,6 +20,54 @@ from pathlib import Path
 class Problem(Exception):
     def __init__(self, status, code):
         self.status, self.code = status, code
+
+
+@contextmanager
+def staged_request(inbox, payload):
+    """Prepare a complete host-readable file. Atlas only consumes *.json."""
+    tmp = None
+    try:
+        try:
+            fd, tmp = tempfile.mkstemp(dir=inbox, prefix=".timet-", suffix=".tmp")
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                directory = inbox.stat()
+                if directory.st_mode & stat.S_IWGRP:
+                    if os.fstat(out.fileno()).st_gid != directory.st_gid:
+                        os.fchown(out.fileno(), -1, directory.st_gid)
+                    os.fchmod(out.fileno(), 0o640)
+                json.dump(payload, out, ensure_ascii=False)
+                out.flush()
+                os.fsync(out.fileno())
+        except OSError:
+            # No worker-visible name exists yet. A deliberate retry is safe.
+            raise Problem(503, "inbox_unavailable") from None
+        yield Path(tmp)
+    finally:
+        if tmp is not None:
+            with suppress(OSError):
+                Path(tmp).unlink()
+
+
+def check_inbox(inbox, host_path):
+    """Check write, rename and host visibility without ever queuing a Codex action."""
+    nonce = secrets.token_hex(16)
+    target = inbox / (".timet-" + nonce + ".probe")
+    try:
+        with staged_request(inbox, nonce) as tmp:
+            tmp.rename(target)
+            try:
+                marker = host_path / target.name
+                directory = host_path.stat()
+                if directory.st_mode & stat.S_IWGRP:
+                    info = marker.stat()
+                    if info.st_gid != directory.st_gid or not info.st_mode & stat.S_IRGRP:
+                        raise Problem(503, "inbox_unavailable")
+                if marker.read_bytes() != json.dumps(nonce).encode():
+                    raise Problem(503, "inbox_unavailable")
+            finally:
+                target.unlink()
+    except OSError:
+        raise Problem(503, "inbox_unavailable") from None
 
 
 def uuid_string(value):
@@ -41,10 +89,11 @@ def read_object(path, limit=1024 * 1024):
 
 
 class Adapter:
-    def __init__(self, control, live, state, projects, threads=None, pinned_account=None):
+    def __init__(self, control, live, state, projects, threads=None, pinned_account=None, request_dir=None):
         if not projects:
             raise ValueError("Configure at least one explicitly permitted project")
         self.control, self.live = Path(control), Path(live)
+        self.inbox = Path(request_dir) if request_dir else self.control / "requests"
         self.projects, self.threads = frozenset(projects), threads
         self.pinned_account = pinned_account
         state = Path(state)
@@ -68,7 +117,7 @@ class Adapter:
         db.row_factory = sqlite3.Row
         return db
 
-    def host(self):
+    def host(self, db):
         try:
             host = read_object(self.control / "status.json")
             health = read_object(self.live / "health.json")
@@ -91,16 +140,20 @@ class Adapter:
                     or snapshot.get("account_scope") != health.get("account_scope")):
                 raise Problem(503, "snapshot_changed")
             identity = json.dumps([account, health.get("account_scope"), health.get("sidebar_owner")])
-            with closing(self.connect()) as db, db:
-                db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (identity,))
-                if db.execute("SELECT fingerprint FROM identity").fetchone()[0] != identity:
-                    raise Problem(503, "account_changed")
+            db.execute("INSERT OR IGNORE INTO identity VALUES (1,?)", (identity,))
+            if db.execute("SELECT fingerprint FROM identity").fetchone()[0] != identity:
+                raise Problem(503, "account_changed")
             return host, snapshot["data"]
         except (OSError, KeyError, ValueError, TypeError, AttributeError, OverflowError):
             raise Problem(503, "offline") from None
 
     def catalog(self):
-        host, data = self.host()
+        with closing(self.connect()) as db, db:
+            return self.read_catalog(db)
+
+    def read_catalog(self, db):
+        host, data = self.host(db)
+        check_inbox(self.inbox, self.control / "requests")
         projects = {}
         for item in data.get("projects", []):
             pid = item.get("project_id")
@@ -119,29 +172,11 @@ class Adapter:
             projects[pid]["threads"].append({"id": tid, "title": chat.get("codex_title") or chat.get("title") or tid})
         return host, list(projects.values())
 
-    def allowed(self, pid, tid):
-        host, projects = self.catalog()
+    def allowed(self, pid, tid, db):
+        host, projects = self.read_catalog(db)
         if not any(p["id"] == pid and any(t["id"] == tid for t in p["threads"]) for p in projects):
             raise Problem(404, "unknown_binding")
         return host
-
-    def publish(self, job_id, request):
-        # Rename only a complete file. Atlas consumes only *.json, claims each job ID once.
-        inbox = self.control / "requests"
-        fd, tmp = tempfile.mkstemp(dir=inbox, prefix=".timet-", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as out:
-                directory = inbox.stat()
-                if directory.st_mode & stat.S_IWGRP:
-                    if os.fstat(out.fileno()).st_gid != directory.st_gid:
-                        os.fchown(out.fileno(), -1, directory.st_gid)
-                    os.fchmod(out.fileno(), 0o640)
-                json.dump(request, out, ensure_ascii=False)
-                out.flush()
-                os.fsync(out.fileno())
-            os.rename(tmp, inbox / (job_id + ".json"))
-        finally:
-            Path(tmp).unlink(missing_ok=True)
 
     def submit(self, body):
         if not isinstance(body, dict) or set(body) != {"request_id", "project_id", "thread_id", "text"}:
@@ -151,31 +186,31 @@ class Adapter:
                 or len(pid) > 256 or not isinstance(text, str) or not text.strip() or len(text) > 8000):
             raise Problem(400, "invalid_message")
         fingerprint = hashlib.sha256(text.encode()).hexdigest()
-        with closing(self.connect()) as db:
+        with closing(self.connect()) as db, db:
+            # Serialize the readiness check and reservation. A failed check cannot cause a
+            # concurrent replay of an already accepted request to be reported as unsent.
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM delivery WHERE request_id=?", (rid,)).fetchone()
             if not row:
-                host = self.allowed(pid, tid)
+                host = self.allowed(pid, tid, db)
                 job_id = secrets.token_hex(16)
-                # Commit the reservation before making a request visible to the native worker.
-                with db:
-                    won = db.execute("""INSERT OR IGNORE INTO delivery
+                request = dict(id=job_id, action="send", threadId=tid, projectId=pid,
+                               accountKey=host["accountKey"], text=text,
+                               expiresAt=int(time.time()*1000)+60000)
+                if host.get("alignment"):
+                    request["alignmentBinding"] = host["alignment"]["binding"]
+                with staged_request(self.inbox, request) as tmp:
+                    db.execute("""INSERT INTO delivery
                         (request_id,project_id,thread_id,fingerprint,job_id,created,status)
                         VALUES (?,?,?,?,?,?,'pending')""",
-                        (rid, pid, tid, fingerprint, job_id, time.time())).rowcount
-                if won:
-                    request = dict(id=job_id, action="send", threadId=tid, projectId=pid,
-                                   accountKey=host["accountKey"], text=text,
-                                   expiresAt=int(time.time()*1000)+60000)
-                    if host.get("alignment"):
-                        request["alignmentBinding"] = host["alignment"]["binding"]
+                        (rid, pid, tid, fingerprint, job_id, time.time()))
+                    db.commit()  # Durable before the native worker can see the .json job.
                     try:
-                        self.publish(job_id, request)
+                        tmp.rename(self.inbox / (job_id + ".json"))
                     except OSError:
                         # A host filesystem error can occur after publication. Never re-enqueue.
-                        with db:
-                            db.execute("UPDATE delivery SET status='uncertain',error='delivery_uncertain' WHERE request_id=? AND status='pending'", (rid,))
-                row = db.execute("SELECT * FROM delivery WHERE request_id=?", (rid,)).fetchone()
-            if (row["thread_id"], row["project_id"], row["fingerprint"]) != (tid, pid, fingerprint):
+                        db.execute("UPDATE delivery SET status='uncertain',error='delivery_uncertain' WHERE request_id=? AND status='pending'", (rid,))
+            elif (row["thread_id"], row["project_id"], row["fingerprint"]) != (tid, pid, fingerprint):
                 raise Problem(409, "request_conflict")
         return self.get(rid)
 
@@ -202,7 +237,8 @@ class Adapter:
         if row["recovery_at"] is not None:
             return None
         try:
-            host = self.allowed(row["project_id"], row["thread_id"])
+            with db:
+                host = self.allowed(row["project_id"], row["thread_id"], db)
         except Problem:
             return None
         with db:
@@ -215,7 +251,11 @@ class Adapter:
             if host.get("alignment"):
                 request["alignmentBinding"] = host["alignment"]["binding"]
             try:
-                self.publish(history_id, request)
+                with staged_request(self.inbox, request) as tmp:
+                    tmp.rename(self.inbox / (history_id + ".json"))
+            except Problem:
+                with db:
+                    db.execute("UPDATE delivery SET recovery_at=NULL WHERE request_id=?", (row["request_id"],))
             except OSError:
                 pass
         return None
@@ -317,8 +357,7 @@ class HTTP(BaseHTTPRequestHandler):
         except (UnicodeError, ValueError, RecursionError):
             self.respond(400, {"error": "invalid_message"})
         except (OSError, sqlite3.Error):
-            # An unexpected I/O error may follow publication. Only host() explicitly
-            # returns 503 before intake; the backend reconciles a 502 by request ID.
+            # Unexpected I/O may follow publication; reconcile using the same request ID.
             self.respond(502, {"error": "delivery_unknown"})
 
     do_GET = do_POST = handle_api
@@ -356,7 +395,8 @@ def main():
                       os.environ.get("TIMET_CODEX_LIVE_DIR", "/atlas/live"),
                       os.environ.get("TIMET_CODEX_STATE_DIR", "/data"),
                       allowed_ids("TIMET_CODEX_PROJECT_IDS", True), allowed_ids("TIMET_CODEX_THREAD_IDS"),
-                      Path(account_file).read_text().strip() if account_file else None)
+                      Path(account_file).read_text().strip() if account_file else None,
+                      request_dir=os.environ.get("TIMET_CODEX_REQUEST_DIR"))
     address = os.environ.get("TIMET_CODEX_BRIDGE_BIND", "127.0.0.1")
     server = make_server((address, int(os.environ.get("TIMET_CODEX_BRIDGE_PORT", 8765))), adapter, token)
     stop = threading.Event()

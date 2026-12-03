@@ -21,6 +21,10 @@ class BridgeOffline(Exception):
     """Connection failed before dispatch, or the bridge explicitly rejected intake."""
 
 
+class BridgeInboxUnavailable(BridgeOffline):
+    """The Mac is online but has no writable inbox for this submission."""
+
+
 class BridgeUnknown(Exception):
     """The bridge may have accepted this turn; use a read to reconcile."""
 
@@ -94,13 +98,15 @@ async def request(method, path, schema, body=None):
     except (httpx.HTTPError, ValueError):
         raise BridgeUnknown from None
     if response.status_code == 503:
-        if method == "POST":
-            try:
-                code = response.json()
-            except ValueError:
-                code = None
-            if not isinstance(code, dict) or not isinstance(code.get("error"), str) or code["error"] not in NOT_ENQUEUED:
-                raise BridgeUnknown
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        code = body.get("error") if isinstance(body, dict) else None
+        if code == "inbox_unavailable":
+            raise BridgeInboxUnavailable
+        if method == "POST" and (not isinstance(code, str) or code not in NOT_ENQUEUED):
+            raise BridgeUnknown
         raise BridgeOffline
     if response.status_code in {400, 401, 403, 404, 409, 422, 429}:
         raise BridgeRejected(response.status_code)

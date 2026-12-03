@@ -1,3 +1,4 @@
+import errno
 import json
 import sqlite3
 import tempfile
@@ -10,6 +11,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest.mock import patch
 
 from bridge import Adapter, Problem, make_server
 
@@ -113,6 +115,61 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.connect().submit(self.message)["status"], "uncertain")
         self.assertFalse(list((self.control/"requests").glob("*.json")))
 
+    def test_separate_writable_mount_is_the_host_inbox(self):
+        inbox = self.root / "inbox"
+        host_path = self.control / "requests"
+        host_path.rename(inbox)
+        host_path.symlink_to(inbox, target_is_directory=True)
+        adapter = Adapter(self.control, self.live, self.root / "state", ["work"], request_dir=inbox)
+        self.assertEqual(len(adapter.catalog()[1]), 1)
+        self.assertEqual(list(host_path.iterdir()), [])
+        self.assertEqual(adapter.submit(self.message)["status"], "pending")
+        self.host_accept()
+
+        other_dir = self.root / "unrelated"
+        other_dir.mkdir()
+        wrong_adapter = Adapter(self.control, self.live, self.root / "state", ["work"], request_dir=other_dir)
+        with self.assertRaises(Problem) as wrong_mount:
+            wrong_adapter.catalog()
+        self.assertEqual((wrong_mount.exception.status, wrong_mount.exception.code), (503, "inbox_unavailable"))
+        self.assertEqual(list(other_dir.iterdir()), [])
+        self.assertEqual(wrong_adapter.submit(self.message)["status"], "pending")
+        self.assertFalse(list(host_path.iterdir()))
+
+    def test_read_only_inbox_refuses_before_enqueuing_and_allows_manual_retry(self):
+        with patch("bridge.tempfile.mkstemp", side_effect=OSError(errno.EROFS, "read only")):
+            for check in (self.adapter.catalog, lambda: self.adapter.submit(self.message)):
+                with self.assertRaises(Problem) as failed:
+                    check()
+                self.assertEqual((failed.exception.status, failed.exception.code), (503, "inbox_unavailable"))
+        with self.assertRaises(Problem) as missing:
+            self.adapter.get(self.rid)
+        self.assertEqual(missing.exception.status, 404)
+
+        # The mount probe can succeed just before actual staging fails.
+        with patch("bridge.os.fsync", side_effect=[None, OSError(errno.ENOSPC, "full")]):
+            with self.assertRaises(Problem) as failed:
+                self.adapter.submit(self.message)
+        self.assertEqual(failed.exception.code, "inbox_unavailable")
+        self.assertEqual(list((self.control / "requests").iterdir()), [])
+        self.assertEqual(self.adapter.submit(self.message)["status"], "pending")
+        self.host_accept()
+
+    def test_rename_with_lost_acknowledgment_keeps_exactly_one_job(self):
+        rename = Path.rename
+        def rename_with_lost_ack(source, target):
+            rename(source, target)
+            if Path(target).suffix == ".json":
+                raise OSError(errno.EIO, "lost response after publish")
+        with patch.object(Path, "rename", rename_with_lost_ack):
+            self.assertEqual(self.adapter.submit(self.message)["status"], "uncertain")
+        restarted = self.connect()
+        with patch("bridge.tempfile.mkstemp", side_effect=OSError(errno.EROFS, "read only")):
+            self.assertEqual(restarted.submit(self.message)["status"], "uncertain")
+            path, job = self.host_accept()
+            self.write(path, dict(job, turnId="original", state="done", text="ok"))
+            self.assertEqual(restarted.get(self.rid)["reply"], "ok")
+
     def test_catalog_rejects_wrong_binding_stale_or_switched_host(self):
         expected = [{"id":"work","title":"Work","threads":[{"id":self.tid,"title":"Chosen"}]}]
         self.assertEqual(self.adapter.catalog()[1], expected)
@@ -149,6 +206,10 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(send("GET", "/v1/catalog")[0], 401)
         self.assertEqual(send("POST", "/v1/messages", json.dumps(self.message), dict(auth, Origin="https://example.org"))[0], 401)
         self.assertEqual(send("GET", "/v1/catalog", headers=auth)[1]["projects"][0]["id"], "work")
+        with patch("bridge.tempfile.mkstemp", side_effect=OSError(errno.EROFS, "read only")):
+            unavailable = (503, {"error": "inbox_unavailable"})
+            self.assertEqual(send("GET", "/v1/catalog", headers=auth), unavailable)
+            self.assertEqual(send("POST", "/v1/messages", json.dumps(self.message), auth), unavailable)
         status, submitted = send("POST", "/v1/messages", json.dumps(self.message), auth)
         self.assertEqual(status, 200)
         self.assertEqual(send("GET", "/v1/messages/"+self.rid, headers=auth), (200, submitted))

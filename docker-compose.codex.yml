@@ -57,6 +57,7 @@ services:
     environment:
       TIMET_CODEX_BRIDGE_BIND: 0.0.0.0
       TIMET_CODEX_BRIDGE_TOKEN_FILE: /run/timet-codex/token
+      TIMET_CODEX_REQUEST_DIR: /atlas/inbox
       TIMET_CODEX_PROJECT_IDS: ${TIMET_CODEX_PROJECT_IDS:?Set the allowed local project IDs as a JSON array}
     networks: [codex_private]
     depends_on:
@@ -77,7 +78,8 @@ services:
         bind: {create_host_path: false}
       - type: bind
         source: ${TIMET_ATLAS_IPC_DIR}/requests
-        target: /atlas/control/requests
+        # A nested mount beneath the read-only control mount is shadowed on Docker Desktop.
+        target: /atlas/inbox
         bind: {create_host_path: false}
 
 networks:

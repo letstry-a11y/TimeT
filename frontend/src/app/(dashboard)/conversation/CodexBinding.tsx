@@ -8,7 +8,7 @@ export const codexPath = "/api/v1/conversation/codex";
 export type ChatBinding = {
   id: string; project_id: string; project_name: string; thread_id: string; thread_name: string;
 };
-export type BindingState = { enabled: boolean; online: boolean; host_online: boolean; binding: ChatBinding | null };
+export type BindingState = { enabled: boolean; online: boolean; host_online: boolean; binding: ChatBinding | null; unavailable_reason?: "inbox_unavailable" | null };
 type Choice = { id: string; name: string };
 
 export function useChatBinding() {
@@ -73,9 +73,12 @@ export function BindingPicker({ state, unavailable, zh, accept, refresh }: Props
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [saveError, setSaveError] = useState(false);
-  const online = state.host_online && !unavailable;
+  const inboxUnavailable = state.unavailable_reason === "inbox_unavailable" && !unavailable;
+  const online = state.host_online && !unavailable && !inboxUnavailable;
   const connected = state.online && !unavailable;
   const words = (cn: string, en: string) => zh ? cn : en;
+  const status = connected ? words("已连接", "Connected") : inboxUnavailable ? words("暂时无法发送", "Sending unavailable")
+    : online ? words("聊天不可用", "Chat unavailable") : words("等待本机连接", "Mac offline");
 
   useEffect(() => {
     if (open && !dialog.current?.open) dialog.current?.showModal();
@@ -118,7 +121,7 @@ export function BindingPicker({ state, unavailable, zh, accept, refresh }: Props
     <button className="chat-binding-trigger" type="button" onClick={start} aria-haspopup="dialog">
       <Orbit aria-hidden="true" size={17}/>
       <span className="chat-binding-name">{binding ? binding.project_name + " › " + binding.thread_name : words("绑定 Codex 聊天", "Link a Codex chat")}</span>
-      {binding && <span className="chat-binding-status" data-online={connected}>{connected ? words("已连接", "Connected") : online ? words("聊天不可用", "Chat unavailable") : words("等待本机连接", "Mac offline")}</span>}
+      {binding && <span className="chat-binding-status" data-online={connected}>{status}</span>}
       <ChevronDown aria-hidden="true" size={15}/>
     </button>
     {open && <dialog ref={dialog} className="chat-binding-dialog" aria-labelledby="binding-title"
@@ -138,7 +141,7 @@ export function BindingPicker({ state, unavailable, zh, accept, refresh }: Props
         {fetching && <p role="status">{words("正在读取…", "Loading…")}</p>}
         {!fetching && !error && !(project ? threads : projects).length && <p>{project ? words("这个项目没有可绑定的聊天。", "This project has no available chats.") : words("没有可绑定的项目。", "No projects are available.")}</p>}
         {error && <p role="alert">{words("读取失败。", "Could not load choices.")} <button type="button" onClick={() => { setLoadedRoute(null); setError(false); setRevision(v => v + 1); }}>{words("重试", "Retry")}</button></p>}
-      </> : <p role="status">{words("等待本机连接。", "Waiting for the Mac to connect.")} <button type="button" onClick={refresh}>{words("检查连接", "Check connection")}</button></p>}
+      </> : <p role="status">{inboxUnavailable ? words("Mac 在线，聊天发件目录暂时不可写。", "The Mac is online, but its chat inbox is not writable.") : words("等待本机连接。", "Waiting for the Mac to connect.")} <button type="button" onClick={refresh}>{words("检查连接", "Check connection")}</button></p>}
       {saveError && <p role="alert">{words("绑定未确认，请核对当前聊天后再试。", "Could not confirm the change. Check the current chat and try again.")}</p>}
       <div className="chat-binding-actions">
         {binding && <button type="button" disabled={busy} onClick={() => void save(true)}>{words("解除绑定", "Unlink")}</button>}

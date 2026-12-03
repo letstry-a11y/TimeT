@@ -28,6 +28,8 @@ def host(monkeypatch, test_user):
     async def catalog():
         if not state["online"]:
             raise bridge.BridgeOffline
+        if state.get("inbox_unavailable"):
+            raise bridge.BridgeInboxUnavailable
         return bridge.Catalog.model_validate(CATALOG)
 
     async def read(row):
@@ -40,6 +42,8 @@ def host(monkeypatch, test_user):
     async def send(row):
         if not state["online"]:
             raise bridge.BridgeOffline
+        if state.get("inbox_unavailable"):
+            raise bridge.BridgeInboxUnavailable
         state["sent"].append(row.request_id)
         if state.get("timeout"):
             raise bridge.BridgeUnknown
@@ -63,7 +67,8 @@ def message(binding, text="记录这段阅读"):
 @pytest.mark.asyncio
 async def test_account_and_target_selection(authenticated_client, db_session, test_user, host):
     c = authenticated_client
-    assert (await c.get(URL + "/binding")).json() == {"enabled": True, "host_online": True, "online": True, "binding": None}
+    assert (await c.get(URL + "/binding")).json() == {"enabled": True, "host_online": True, "online": True,
+                                                       "unavailable_reason": None, "binding": None}
     assert (await c.get(URL + "/projects")).json() == {"items": [{"name": "TimeTracker", "id": "p"}]}
     assert (await c.get(URL + "/projects/p/threads")).json()["items"][0]["name"] == "Daily records"
     assert (await bind(c, "forged")).status_code == 404
@@ -78,7 +83,8 @@ async def test_account_and_target_selection(authenticated_client, db_session, te
     db_session.add(other)
     await db_session.commit()
     auth = {"Authorization": "Bearer " + create_access_token(data={"sub": str(other.id)})}
-    assert (await c.get(URL + "/binding", headers=auth)).json() == {"enabled": False, "host_online": False, "online": False, "binding": None}
+    assert (await c.get(URL + "/binding", headers=auth)).json() == {"enabled": False, "host_online": False, "online": False,
+                                                                    "unavailable_reason": None, "binding": None}
     assert (await c.get(URL + "/projects", headers=auth)).status_code == 403
     assert (await c.post(URL + "/messages", json=message(new), headers=auth)).status_code == 403
     assert (await c.get(URL + "/projects", headers={"Authorization": ""})).status_code == 401
@@ -114,7 +120,8 @@ async def test_offline_and_lost_response(authenticated_client, host, db_session)
     host["online"] = False
     state = (await c.get(URL + "/binding")).json()
     assert not state["online"] and state["binding"]["id"] == binding
-    assert (await c.post(URL + "/messages", json=command)).status_code == 503
+    refused = await c.post(URL + "/messages", json=command)
+    assert refused.status_code == 503 and refused.json()["detail"]["code"] == "codex_offline"
     assert await db_session.scalar(select(func.count()).select_from(CodexMessage)) == 0
     host.update(online=True, timeout=True)
     assert (await c.post(URL + "/messages", json=command)).json()["status"] == "unknown"
@@ -125,6 +132,29 @@ async def test_offline_and_lost_response(authenticated_client, host, db_session)
     host["reply"] = "finished after reconnect"
     assert (await c.post(URL + "/messages", json=command)).json()["reply"] == host["reply"]
     assert len(host["sent"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_unwritable_inbox_rejects_new_turns_preserves_existing_receipts(authenticated_client, host):
+    client = authenticated_client
+    binding = (await bind(client)).json()["binding"]["id"]
+    prior = message(binding, "earlier turn")
+    host["timeout"] = True
+    assert (await client.post(URL + "/messages", json=prior)).json()["status"] == "unknown"
+    host["inbox_unavailable"] = True
+    state = (await client.get(URL + "/binding")).json()
+    assert state["host_online"] and not state["online"] and state["binding"]["id"] == binding
+    assert state["unavailable_reason"] == "inbox_unavailable"
+    new = message(binding)
+    refused = await client.post(URL + "/messages", json=new)
+    assert refused.status_code == 503 and refused.json()["detail"]["code"] == "inbox_unavailable"
+    assert (await client.get(URL + "/messages/" + new["client_message_id"])).status_code == 404
+    assert (await client.get(URL + "/messages/" + prior["client_message_id"])).json()["status"] == "completed"
+    assert len(host["sent"]) == 1
+    host.update(inbox_unavailable=False, timeout=False)
+    assert (await client.get(URL + "/binding")).json()["online"] and len(host["sent"]) == 1
+    assert (await client.post(URL + "/messages", json=new)).json()["status"] == "completed"
+    assert len(host["sent"]) == 2
 
 
 @pytest.mark.asyncio
@@ -179,6 +209,7 @@ async def test_reopen_same_thread_shows_original_web_turn(authenticated_client, 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("body,error", [(b'{"error":"unavailable"}', bridge.BridgeUnknown),
                                        (b"<html>proxy unavailable</html>", bridge.BridgeUnknown),
+                                       (b'{"error":"inbox_unavailable"}', bridge.BridgeInboxUnavailable),
                                        (b'{"error":"offline"}', bridge.BridgeOffline)])
 async def test_ambiguous_post_503_is_never_safe_to_resubmit(monkeypatch, body, error):
     import httpx

@@ -16,6 +16,7 @@ from app.services import codex_transport as bridge
 from app.services.journal import local_day, lock_journal_user
 
 OFFLINE = "本机 Codex 未连接。请保留草稿，连接后手动发送。"
+INBOX_UNAVAILABLE = "Mac 的聊天发件目录暂时不可写。"
 CHANGED = "聊天绑定已变更，请刷新后确认发送目标。"
 UNKNOWN = "暂时无法确认投递结果，请查看原聊天。"
 FAILED = "这次请求未完成，请查看原聊天。"
@@ -31,6 +32,8 @@ async def projects(owner):
     require_configured(owner)
     try:
         return (await bridge.catalog()).projects
+    except bridge.BridgeInboxUnavailable:
+        raise HTTPException(503, {"code": "inbox_unavailable", "message": INBOX_UNAVAILABLE}) from None
     except (bridge.BridgeOffline, bridge.BridgeRejected, bridge.BridgeUnknown):
         raise HTTPException(503, OFFLINE) from None
 
@@ -50,15 +53,20 @@ async def binding_state(db, owner):
     binding = await db.get(CodexBinding, owner)
     enabled = bridge.configured(owner)
     host_online = online = False
+    reason = None
     if enabled:
         try:
             catalog = await bridge.catalog()
             host_online = True
             online = (not binding or any(project.id == binding.project_id and
                       any(thread.id == binding.thread_id for thread in project.threads) for project in catalog.projects))
+        except bridge.BridgeInboxUnavailable:
+            host_online = True
+            reason = "inbox_unavailable"
         except (bridge.BridgeOffline, bridge.BridgeRejected, bridge.BridgeUnknown):
             pass
-    return BindingState(enabled=enabled, host_online=host_online, online=online, binding=Binding.model_validate(binding) if binding else None)
+    return BindingState(enabled=enabled, host_online=host_online, online=online, unavailable_reason=reason,
+                        binding=Binding.model_validate(binding) if binding else None)
 
 
 async def current_binding(db, owner, expected):
@@ -191,11 +199,13 @@ async def send(db: AsyncSession, owner, command):
     await db.commit()
     try:
         receipt = await bridge.send(row)
-    except bridge.BridgeOffline:
+    except bridge.BridgeOffline as exc:
         # No connection or explicit 'not queued': a future deliberate send is safe.
         await db.delete(row)
         await db.commit()
-        raise HTTPException(503, OFFLINE) from None
+        if isinstance(exc, bridge.BridgeInboxUnavailable):
+            raise HTTPException(503, {"code": "inbox_unavailable", "message": INBOX_UNAVAILABLE}) from None
+        raise HTTPException(503, {"code": "codex_offline", "message": OFFLINE}) from None
     except bridge.BridgeRejected:
         return await apply_status(db, row, "failed", error=FAILED)
     except bridge.BridgeUnknown:

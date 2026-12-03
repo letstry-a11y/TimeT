@@ -10,7 +10,9 @@ module.exports = async function runCodexChat({ c, ev, click, type, goto, wait, l
   const messages = new Map();
   let failBeforeDispatch = false, finishOffline;
   let archived = false;
-  const state = () => ({ enabled: true, online: online && !archived, host_online:online, binding });
+  let inboxBlocked = false, proxyUnavailable = false;
+  const state = () => ({ enabled: true, online: online && !archived && !inboxBlocked, host_online:online, binding,
+    unavailable_reason: inboxBlocked ? 'inbox_unavailable' : null });
   function bind(thread) {
     binding = { id: randomUUID(), project_id: project.id, project_name: project.name, thread_id: thread.id, thread_name: thread.name };
   }
@@ -39,7 +41,7 @@ module.exports = async function runCodexChat({ c, ev, click, type, goto, wait, l
         const sent = JSON.parse(request.postData);
         if (sent.binding_id !== binding.id) { status = 409; data = {detail:'stale binding'}; }
         else {
-          assert.ok(online, 'A draft was sent while offline');
+          assert.ok(online && !inboxBlocked, 'A draft was sent while delivery was unavailable');
           const row = { ...sent, status: 'pending', reply: null, error: 'awaiting_desktop', links: [], created_at: new Date().toISOString() };
           messages.set(sent.client_message_id, row);
           if (failBeforeDispatch) {
@@ -47,10 +49,18 @@ module.exports = async function runCodexChat({ c, ev, click, type, goto, wait, l
             await new Promise(resolve => { finishOffline = resolve; });
             failBeforeDispatch = false;
             messages.delete(sent.client_message_id);
-            await c('Fetch.fulfillRequest', {requestId, responseCode:503, body:Buffer.from('{}').toString('base64')});
+            inboxBlocked = true;
+            await c('Fetch.fulfillRequest', {requestId, responseCode:503,
+              responseHeaders:[{name:'Content-Type',value:'application/json'}],
+              body:Buffer.from(JSON.stringify({detail:{code:'inbox_unavailable'}})).toString('base64')});
             return;
           }
           sending++;
+          if (proxyUnavailable) {
+            proxyUnavailable = false;
+            await c('Fetch.fulfillRequest', {requestId, responseCode:503, body:Buffer.from('Proxy unavailable').toString('base64')});
+            return;
+          }
           if (loseResponse) { loseResponse = false; await c('Fetch.failRequest', {requestId, errorReason:'ConnectionReset'}); return; }
           data = row;
         }
@@ -87,6 +97,13 @@ module.exports = async function runCodexChat({ c, ev, click, type, goto, wait, l
     finishOffline();
     await wait('!document.querySelector(".chat-turn") && document.querySelector(".chat-notice") && !document.querySelector("textarea").readOnly');
     assert.equal(await ev('document.querySelector("textarea").value'), '08:00–08:45 阅读');
+    await wait('/Sending unavailable|暂时无法发送/.test(document.querySelector(".chat-binding-status")?.innerText) && document.querySelector(".chat-send").disabled');
+    assert.match(await ev('document.querySelector(".chat-notice").innerText'), /not sent|未发送/i);
+    assert.match(await ev('document.querySelector(".chat-hint").innerText'), /not writable|不可写/i);
+    await goto('/conversation');
+    await wait('document.querySelector("textarea")?.value==="08:00–08:45 阅读" && document.querySelector(".chat-send").disabled');
+    inboxBlocked = false; await check(); await wait('!document.querySelector(".chat-send").disabled');
+    assert.equal(sending, 0);
     loseResponse = true; await click('.chat-send');
     await wait('document.querySelector(".chat-turn")?.innerText.includes("08:00–08:45")');
     await wait('document.querySelector(".chat-turn")?.innerText.includes("Mac")');
@@ -116,6 +133,14 @@ module.exports = async function runCodexChat({ c, ev, click, type, goto, wait, l
     await click('.chat-bind-save');
     await wait('document.querySelector(".chat-binding-name")?.innerText.includes("日常记录") && document.querySelector("textarea")?.value==="给原聊天的草稿"');
     assert.equal(sending, 1, 'Returning to a chat should only restore the draft');
+    proxyUnavailable = true; await click('.chat-send');
+    await wait('document.querySelector("textarea")?.readOnly && /same message|同一条消息/.test(document.querySelector(".chat-notice")?.innerText)');
+    const latest = Array.from(messages.values()).pop();
+    assert.equal(latest.text, '给原聊天的草稿');
+    latest.status = 'completed'; latest.reply = 'Recovered the original reply';
+    await goto('/conversation');
+    await wait('document.body.innerText.includes("Recovered the original reply") && document.querySelector("textarea").value === ""');
+    assert.equal(sending, 2, 'An untyped proxy 503 must recover the original turn');
     assert.deepEqual(interceptFailure, []);
     console.log('PASS mobile Codex picker, pinned destination, offline draft, explicit send, lost receipt recovery, verified link and stale-device conflict');
   } finally { await c('Fetch.disable'); intercept(null); }
