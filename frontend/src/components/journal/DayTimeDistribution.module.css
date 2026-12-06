@@ -1,0 +1,65 @@
+.figure {
+  container: distribution / inline-size;
+  min-width: 0;
+  margin: .9em 0 .25em;
+  --label-width: 3.4em;
+}
+.title { margin: 0 0 .15em; color: var(--ink); font-size: 1em; font-weight: 600; }
+.row, .axisRow { display: grid; grid-template-columns: var(--label-width) minmax(0, 1fr); column-gap: .45em; }
+.label { align-self: center; color: var(--muted); font-size: .875em; line-height: 1.25; }
+.stack { min-width: 0; }
+.lane { position: relative; container-type: inline-size; min-width: 0; height: 44px; }
+.rail, .mark { position: absolute; top: 50%; transform: translateY(-50%); height: 12px; border-radius: 3px; }
+.rail {
+  inset-inline: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: repeating-linear-gradient(to right, var(--gridline) 0 1px, transparent 1px 25%), var(--subtle);
+}
+.quiet { display: block; height: 100%; background: repeating-linear-gradient(135deg, transparent 0 3px, var(--gridline) 3px 4px); }
+.lane button.hit {
+  /* All lengths are relative to the lane, including those used by the inner colour mark. */
+  --hit-left: max(var(--lower), min(var(--from), clamp(0px, var(--middle) - 22px, 100cqw - 44px)));
+  --hit-right: min(var(--upper), max(var(--to), clamp(44px, var(--middle) + 22px, 100cqw)));
+  position: absolute;
+  top: 0;
+  left: var(--hit-left);
+  width: calc(var(--hit-right) - var(--hit-left));
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 4px;
+}
+.mark {
+  left: min(calc(var(--from) - var(--hit-left)), max(0px, 100% - 1px));
+  width: min(100%, max(1px, calc(var(--to) - var(--from))));
+  background-color: var(--entry-color, var(--green));
+  pointer-events: none;
+}
+.hit:focus-visible .mark { outline: 2px solid var(--ink); outline-offset: 2px; }
+.axis {
+  position:relative;
+  grid-column:2;
+  min-width:0;
+  height:1.4em;
+  color:var(--muted);
+  font-size:.8125em;
+  line-height:1.25;
+  font-variant-numeric:tabular-nums;
+}
+.axis span { position:absolute; white-space:nowrap; transform:translateX(-50%); }
+.axis small { font:inherit; }
+.axis span:first-child { transform:none; }
+.axis span:last-child { transform:translateX(-100%); }
+.figure .window { margin:.3em 0 0; color:var(--muted); font-size:.875em; }
+@container distribution (max-width: 21em) {
+  .axis small { display:none; }
+}
+@container distribution (max-width: 17em) {
+  .row, .axisRow { grid-template-columns: minmax(0,1fr); }
+  .axis { grid-column:1; }
+}

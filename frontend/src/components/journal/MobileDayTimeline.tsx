@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { clockMinute, duration, name, planTiming, type Entry, type JournalDay } from "@/lib/journal";
 import { parseUtcDateString, parseUtcMs } from "@/lib/utils";
 import styles from "./MobileDayTimeline.module.css";
+import DayTimeDistribution from "./DayTimeDistribution";
+import { journalEntryColors } from "./journalColors";
+import type { Goal } from "@/types";
 
 export type JournalPlanAction =
   | { type: "complete" | "undo" | "delete" }
@@ -13,6 +16,7 @@ export type JournalPlanAction =
 
 interface Props {
   value: JournalDay;
+  goals: Goal[];
   zh: boolean;
   nowMs?: number;
   anchor: string;
@@ -77,18 +81,13 @@ function EditTimes({ entry, zh, busy, save, close }: {
   </form>;
 }
 
-function daypart(minute: number, zh: boolean) {
-  if (minute < 360) return zh ? "凌晨" : "Early morning";
-  if (minute < 720) return zh ? "上午" : "Morning";
-  if (minute < 840) return zh ? "中午" : "Midday";
-  if (minute < 1020) return zh ? "下午" : "Afternoon";
-  return zh ? "晚上" : "Evening";
-}
 
-export default function MobileDayTimeline({ value, zh, nowMs, anchor, datePicker, onPlanAction, onEditEntry, onDeleteLife }: Props) {
+export default function MobileDayTimeline({ value, goals, zh, nowMs, anchor, datePicker, onPlanAction, onEditEntry, onDeleteLife }: Props) {
   const [initialNow] = useState(() => Date.now());
   const now = nowMs ?? initialNow;
   const dayStart = Date.parse(value.day + "T00:00:00+08:00");
+  const colors = useMemo(() => journalEntryColors(value.entries, goals), [value.entries, goals]);
+  const colorFor = (id: string) => colors.get(id)!;
   const clip = (ms: number) => Math.min(1440, Math.max(0, (ms - dayStart) / 60_000));
   const rows = value.entries.map(entry => {
     const start = clip(parseUtcMs(entry.start_time));
@@ -161,25 +160,31 @@ export default function MobileDayTimeline({ value, zh, nowMs, anchor, datePicker
     setPanel({ id, type });
   };
   const changeView = (next: "day" | "duration") => { setView(next); setPanel(null); };
+  const selectActivity = (id: string) => {
+    changeView("day");
+    const target = "entry-" + id;
+    if (window.location.hash !== "#" + target) window.location.hash = target;
+    requestAnimationFrame(() => {
+      const card = document.getElementById(target);
+      if (card && window.location.hash === "#" + target) {
+        card.focus({ preventScroll: true });
+        card.scrollIntoView({ block: "nearest" });
+      }
+    });
+  };
 
   return <section className={styles.card + (large ? " " + styles.large : "")} aria-label={words("时间手帐", "Time journal")} lang={zh ? "zh-CN" : "en"}>
     <header className={styles.header}>{datePicker}
       <button className={styles.typeButton} type="button" aria-pressed={large} onClick={() => toggleFont(large)}>{words("大字", "Large text")}</button>
     </header>
-    <h2 className={styles.story}>{actual.length ? <>
-      {actual.slice(0, 2).map(({ entry, label, start }, index) => {
-        const characters = Array.from(label.split(/\r?\n/, 1)[0]);
-        const limit = zh ? 24 : 48;
-        const excerpt = characters.length > limit ? characters.slice(0, limit).join("") + "…" : characters.join("");
-        return <span key={entry.id} className={styles.clause}>{daypart(start, zh)}{zh ? " · " : ": "}{excerpt}{index === 0 && actual.length > 1 ? (zh ? "，" : ". ") : ""}</span>;
-      })}
-      {actual.length > 2 && <span className={styles.clause}>{zh ? `，另有 ${actual.length - 2} 项` : `. Plus ${actual.length - 2} more`}</span>}
-    </> : rows.length ? words("当天暂无实际记录", "No actual time recorded yet") : words("这一天还没有记录", "No entries for this day yet")}</h2>
     <p className={styles.total}>{words("已记录 ", "Recorded ")}<strong>{duration(value.actual_minutes, zh)}</strong>{" · "}{actual.length}{words(" 件事", actual.length === 1 ? " activity" : " activities")}</p>
+    <DayTimeDistribution rows={rows} day={value.day} nowMs={now} availableStartMinute={value.available_start_minute}
+      zh={zh} onSelect={selectActivity} colorFor={colorFor} />
     <div className={styles.tabs} role="group" aria-label={words("查看方式", "Journal view")}>
       <button type="button" disabled={busy} aria-pressed={view === "day"} onClick={() => changeView("day")}>{words("看经过", "Timeline")}</button>
       <button type="button" disabled={busy} aria-pressed={view === "duration"} onClick={() => changeView("duration")}>{words("看用时", "Time spent")}</button>
     </div>
+    {view === "day" && !rows.length && <p className={styles.note}>{words("这一天还没有记录。", "No entries for this day yet.")}</p>}
     {view === "day" ? <ol>
       {rows.map(({entry, label, start, end, minutes}) => {
         const planned = entry.state === "planned", running = entry.state === "running";
@@ -190,14 +195,15 @@ export default function MobileDayTimeline({ value, zh, nowMs, anchor, datePicker
           : running ? words("计时中", "Running") : entry.state === "skipped" ? words("已跳过", "Skipped") : "";
         const timing = open && entry.is_plan && planTiming(entry, entry.state === "actual", zh);
         const source = entry.category === "goal" ? "timelog" : "activity";
+        const goalLabel = entry.goal_id && entry.title.trim() !== label ? entry.title.trim() : "";
         const toggle = () => open ? setPanel(null) : show(entry.id, "menu");
         const range = <span className={styles.range}><time>{clockMinute(Math.floor(start))}</time>–<wbr/>{running && end < 1440 ? words("至今", "now") : <time>{clockMinute(Math.floor(end))}</time>}</span>;
         const parts = <><strong className={styles.label}>{label}</strong>
           <span className={styles.meta}>{range}<span className={styles.amount}>{duration(minutes, zh)}{!planned && <ChevronDown size={15} className={open ? styles.up : ""} aria-hidden="true"/>}</span></span></>;
         return <li key={entry.id} id={`entry-${entry.id}`} aria-current={anchor === `entry-${entry.id}` ? "true" : undefined}
-          className={styles.slot} data-category={entry.category} data-state={entry.state}>
+          className={styles.slot} tabIndex={-1} data-category={entry.category} data-state={entry.state} style={colorFor(entry.id)}>
           <div className={styles.block}>
-            {state && <span className={styles.kind}>{state}</span>}
+            {(state || goalLabel) && <span className={styles.kind}>{[state, goalLabel].filter(Boolean).join(" · ")}</span>}
             {planned ? parts : <button className={styles.summaryButton} disabled={busy} onClick={toggle} type="button" aria-expanded={open}
               aria-label={label + " · " + clockMinute(Math.floor(start)) + "–" + clockMinute(Math.floor(end)) + " · " + duration(minutes,zh) + words("，更多操作", ", more options")}>{parts}</button>}
             {planned && <div className={styles.quick}>
@@ -212,7 +218,6 @@ export default function MobileDayTimeline({ value, zh, nowMs, anchor, datePicker
               <div className={styles.actions}><button type="button" disabled={busy} onClick={() => setPanel(null)}>{words("保留", "Keep")}</button><button type="button" className={styles.danger} disabled={busy} onClick={() => mutate(entry,{type:"delete"})}>{words("确认删除", "Confirm delete")}</button></div>
             </>}
             {panel.type === "menu" && <>
-              {entry.note.trim() && entry.title.trim() && entry.note.trim() !== entry.title.trim() && <p>{entry.title}</p>}
               {timing && <p>{timing}</p>}
               <div className={styles.actions}>
                 {entry.end_time && <button type="button" disabled={busy} onClick={() => {
@@ -228,9 +233,9 @@ export default function MobileDayTimeline({ value, zh, nowMs, anchor, datePicker
         </li>;
       })}
     </ol> : ranked.length ? <div>
-      <div className={styles.bar} aria-hidden="true">{ranked.map(row => <i key={row.entry.id} data-category={row.entry.category} style={{flex:row.minutes}}/>)}</div>
+      <div className={styles.bar} aria-hidden="true">{ranked.map(row => <i key={row.entry.id} style={{...colorFor(row.entry.id), flex:row.minutes}}/>)}</div>
       <ol className={styles.ranks}>{ranked.map(({entry,label,start,end,minutes}) =>
-        <li key={entry.id} data-category={entry.category}><strong className={styles.label}>{label}</strong>
+        <li key={entry.id} style={colorFor(entry.id)}><strong className={styles.label}>{label}</strong>
           <div className={styles.meta}><span className={styles.range}><time>{clockMinute(Math.floor(start))}</time>–<wbr/><time>{clockMinute(Math.floor(end))}</time></span><span>{duration(minutes,zh)} · {Math.round(minutes/rawMinutes*100)}%</span></div>
         </li>)}</ol>
     </div> : <p className={styles.note}>{words("确认一段实际时间后，可在这里查看用时分布。", "Confirm an activity to see its share of recorded time.")}</p>}

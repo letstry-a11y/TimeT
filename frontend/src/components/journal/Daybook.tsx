@@ -20,6 +20,7 @@ import { useTranslation } from "@/i18n";
 import { useAuthStore } from "@/store/auth";
 import { useTimeTrackerChanges } from "@/lib/useTimeTrackerChanges";
 import { useRecordAnchor } from "@/hooks/useRecordAnchor";
+import { useGoals } from "@/hooks/useGoals";
 import api, { timelogApi } from "@/lib/api";
 import { parseUtcMs } from "@/lib/utils";
 import {
@@ -43,6 +44,9 @@ export default function Daybook() {
   const { isZh: zh } = useTranslation();
   const words = (cn: string, en: string) => (zh ? cn : en);
   const [day, setDay] = useState(today);
+  const { goals: quarterGoals } = useGoals({
+    year: Number(day.slice(0, 4)), quarter: Math.ceil(Number(day.slice(5, 7)) / 3), include_archived: true,
+  });
   const dateMenu = useRef<HTMLDetailsElement>(null);
   const [anchor, setAnchor] = useState("");
   const [preset, setPreset] = useState<Capture | null>(null);
@@ -72,9 +76,17 @@ export default function Daybook() {
   const weekly = useJournal<Preview>(`review?kind=week&anchor=${day}`, refresh);
   useEffect(() => {
     const readLocation = () => {
-      const wanted = new URLSearchParams(window.location.search).get("day");
-      if (wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) && wanted >= "1900-01-01" && wanted <= today()) setDay(wanted);
-      const hash = window.location.hash.slice(1);
+      const url = new URL(window.location.href);
+      const wanted = url.searchParams.get("day");
+      const currentDay = today();
+      const selected = wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) && wanted >= "1900-01-01" && wanted <= currentDay
+        ? wanted : currentDay;
+      if (wanted !== selected) {
+        url.searchParams.set("day", selected);
+        window.history.replaceState(null, "", url);
+      }
+      setDay(selected);
+      const hash = url.hash.slice(1);
       setAnchor(/^entry-[a-f\d-]{36}$/i.test(hash) ? hash : "");
     };
     readLocation();
@@ -102,6 +114,7 @@ export default function Daybook() {
       ? [midnight + startMinute * 60000, nextMidnight - 15 * 60000 + 1]
       : [];
     const boundaries = viewingToday ? [...availabilityChanges, nextMidnight] : [];
+    const runningToday = viewingToday && entries?.some(entry => entry.state === "running");
     for (const entry of entries ?? []) {
       if (entry.state !== "planned" || !entry.end_time) continue;
       const start = parseUtcMs(entry.start_time);
@@ -118,11 +131,21 @@ export default function Daybook() {
       lastChecked = now;
       setNowMs(now);
       if (viewingToday && now >= nextMidnight) {
-        setDay(selected => selected === day ? today() : selected);
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("day") === day) {
+          const nextDay = today();
+          url.searchParams.set("day", nextDay);
+          url.hash = "";
+          window.history.replaceState(null, "", url);
+          setAnchor("");
+          setPreset(null);
+          setDay(nextDay);
+        }
         return;
       }
       if (availabilityChanged) setRefresh(value => value + 1);
-      const next = boundaries.reduce((first, at) => at > now && at < first ? at : first, Infinity);
+      const nextMinute = runningToday ? now - now % 60_000 + 60_000 : Infinity;
+      const next = boundaries.reduce((first, at) => at > now && at < first ? at : first, nextMinute);
       if (Number.isFinite(next)) timer = window.setTimeout(updateClock, Math.min(next - now, 2_147_483_647));
     };
     updateClock();
@@ -143,6 +166,12 @@ export default function Daybook() {
     if (v && v >= "1900-01-01" && v <= today()) {
       if (dateMenu.current) dateMenu.current.open = false;
       setPreset(null);
+      if (v === day) return;
+      const url = new URL(window.location.href);
+      url.searchParams.set("day", v);
+      url.hash = "";
+      window.history.pushState(null, "", url);
+      setAnchor("");
       setDay(v);
     }
   };
@@ -266,7 +295,7 @@ export default function Daybook() {
       ) : (
         <>
           <div className="journal-columns">
-            <MobileDayTimeline key={data.day} value={data} zh={zh} nowMs={nowMs} anchor={anchor} datePicker={datePicker}
+            <MobileDayTimeline key={data.day} value={data} goals={quarterGoals} zh={zh} nowMs={nowMs} anchor={anchor} datePicker={datePicker}
               onPlanAction={planAction} onEditEntry={editEntry} onDeleteLife={deleteLife} />
             <div className="side-stack">
               {day === today() && <NextDeliverable zh={zh} revision={refresh} />}

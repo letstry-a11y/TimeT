@@ -139,18 +139,39 @@ async function main() {
     const planDay = '2025-12-02';
     const plan = await request('timelogs/planned', 'POST', {goal_id: goal.id, note: 'Mobile journal acceptance',
       start_time: planDay + 'T06:00:00Z', end_time: planDay + 'T07:15:00Z'});
-    await goto('/dashboard?day=' + planDay);
+    const secondGoal = await request('goals', 'POST', {title: 'Practice drawing', goal_type: 'quarterly', parent_id: annual.id, year: 2025, quarter: 4});
+    const secondPlan = await request('timelogs/planned', 'POST', {goal_id: secondGoal.id, note: 'Mobile journal acceptance',
+      start_time: planDay + 'T08:00:00Z', end_time: planDay + 'T08:30:00Z'});
+    await goto('/dashboard?day=2025-12-01');
+    await wait('document.getElementById(' + q('entry-' + source.id) + ')');
+    await click('.daybook-date summary');
+    await click('.day-picker .inline-controls button:last-of-type');
     const planRow = '#entry-' + plan.id;
+    const marker = '[data-entry-id="' + plan.id + '"]';
+    const planMark = '[data-track="plan"] ' + marker;
+    const actualMark = '[data-track="actual"] ' + marker;
+    const markColor = selector => ev('getComputedStyle(document.querySelector(' + q(selector + ' span') + ')).backgroundColor');
     await wait('document.querySelector(' + q(planRow) + ')?.dataset.state === "planned"');
+    assert.notEqual(await markColor(planMark), await markColor('[data-track="plan"] [data-entry-id="' + secondPlan.id + '"]'));
     assert.equal((await request('journal/day?day=' + planDay)).actual_minutes, 0);
+    assert.equal(await ev('!!document.querySelector(' + q(actualMark) + ')'), false);
+    await click(planMark);
+    await visibleRecord('entry-' + plan.id);
+    assert.equal(await ev('location.search'), '?day=' + planDay);
+    await c('Page.reload');
+    await visibleRecord('entry-' + plan.id);
     await click(planRow + ' button:first-of-type');
     await wait('document.querySelector(' + q(planRow) + ')?.dataset.state === "actual"');
     assert.equal((await request('journal/day?day=' + planDay)).actual_minutes, 75);
+    assert.equal(await markColor(actualMark), await markColor(planMark));
+    assert.equal(await markColor(actualMark), await ev('getComputedStyle(document.querySelector(' + q(planRow) + '), "::after").backgroundColor'));
     const undo = '[role="status"] + button';
     await click(undo);
     await wait('document.querySelector(' + q(planRow) + ')?.dataset.state === "planned"');
     assert.equal((await request('journal/day?day=' + planDay)).actual_minutes, 0);
-    console.log('PASS completing and undoing a journal plan uses the original entry and updates the actual total');
+    assert.equal(await ev('!!document.querySelector(' + q(actualMark) + ')'), false);
+    assert.equal(await ev('!!document.querySelector(' + q(planMark) + ')'), true);
+    console.log('PASS chart navigation, shared colors, completion and undo on the same journal entry');
     const activityDay = '2025-04-11', activityId = randomUUID(), lessonId = randomUUID();
     const activity = {category:'daily', start_time:activityDay+'T01:10:00Z', end_time:activityDay+'T01:35:00Z',
       note:'Source visible above mobile tabs'};
