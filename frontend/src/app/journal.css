@@ -225,6 +225,21 @@ button:disabled {
 .day-picker {
   gap: 14px;
 }
+.daybook-date { max-width: 100%; min-width: 0; color: var(--ink); }
+.daybook-date summary { display: inline-flex; align-items: center; gap: .45em; min-height: 44px; font-size: .9375em; cursor: pointer; }
+.daybook-date summary svg { flex-shrink: 0; color: var(--green-strong); }
+.daybook-date summary::-webkit-details-marker { display: none; }
+.daybook-date[open] { flex-basis: 100%; }
+.daybook-date .day-picker { flex-wrap: wrap; gap: .5em; }
+.daybook-date .inline-controls { max-width: 100%; }
+.daybook-date .inline-controls input { width: 9em; flex: 1 1 auto; min-width: 0; }
+.daybook-page .journal-columns { align-items: start; }
+@media (max-width: 760px) {
+  .daybook-page > .journal-header h1 { font-size: 1.45rem; }
+  .daybook-page > .journal-header { align-items: center; gap: .45rem; }
+  .daybook-page > .journal-header .header-actions { gap: .3rem; }
+  .daybook-page > .journal-header .header-actions > * { padding-inline: .55rem; }
+}
 .text-link {
   width: fit-content;
   gap: 5px;

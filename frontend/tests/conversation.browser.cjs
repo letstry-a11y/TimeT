@@ -110,7 +110,7 @@ async function main() {
       const box = await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {' +
         'const row=document.getElementById(' + q(id) + '), r=row.getBoundingClientRect();' +
         'const tabs=document.querySelector(".mobile-tabs").getBoundingClientRect(), top=visualViewport.offsetTop;' +
-        'const bottom=Math.min(top+visualViewport.height,tabs.top), text=row.querySelector(".entry-text").getBoundingClientRect();' +
+        'const bottom=Math.min(top+visualViewport.height,tabs.top), text=row.querySelector("strong").getBoundingClientRect();' +
         'resolve({top:r.top,bottom:r.bottom,height:r.height,textTop:text.top,viewTop:top,viewBottom:bottom});' +
         '})))');
       const fits = box.height <= box.viewBottom - box.viewTop;
@@ -136,6 +136,21 @@ async function main() {
       return;
     }
     await screenshot('conversation-empty');
+    const planDay = '2025-12-02';
+    const plan = await request('timelogs/planned', 'POST', {goal_id: goal.id, note: 'Mobile journal acceptance',
+      start_time: planDay + 'T06:00:00Z', end_time: planDay + 'T07:15:00Z'});
+    await goto('/dashboard?day=' + planDay);
+    const planRow = '#entry-' + plan.id;
+    await wait('document.querySelector(' + q(planRow) + ')?.dataset.state === "planned"');
+    assert.equal((await request('journal/day?day=' + planDay)).actual_minutes, 0);
+    await click(planRow + ' button:first-of-type');
+    await wait('document.querySelector(' + q(planRow) + ')?.dataset.state === "actual"');
+    assert.equal((await request('journal/day?day=' + planDay)).actual_minutes, 75);
+    const undo = '[role="status"] + button';
+    await click(undo);
+    await wait('document.querySelector(' + q(planRow) + ')?.dataset.state === "planned"');
+    assert.equal((await request('journal/day?day=' + planDay)).actual_minutes, 0);
+    console.log('PASS completing and undoing a journal plan uses the original entry and updates the actual total');
     const activityDay = '2025-04-11', activityId = randomUUID(), lessonId = randomUUID();
     const activity = {category:'daily', start_time:activityDay+'T01:10:00Z', end_time:activityDay+'T01:35:00Z',
       note:'Source visible above mobile tabs'};
@@ -307,6 +322,7 @@ async function main() {
     for (const [route, anchor] of [['tracker', 'log-'], ['dashboard', 'entry-']]) {
       const id = anchor + planId;
       await goto('/' + route + '?day=2025-12-01#' + id);
+      if (route === 'dashboard') await click('#' + id + ' button[aria-expanded="false"]');
       await wait('document.getElementById(' + q(id) + ')?.innerText.includes("原计划 12:00–12:45 (45分钟) · 实际 12:00–12:35 (35分钟)")');
     }
     console.log('PASS tracker and daybook display original 45-minute plan and 35 actual minutes on mobile');

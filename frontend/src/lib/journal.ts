@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import api from "@/lib/api";
 import { formatDuration, getBeijingNow, parseUtcDateString, parseUtcMs, toDateString } from "@/lib/utils";
 import { GoalStatus } from "@/types";
@@ -197,28 +197,40 @@ export function stepText(s: ReviewStep, zh: boolean): string {
 export function useApiRead<T>(path: string | null, refresh: number | string = 0) {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ path: string; revision: number; value?: T; failed?: boolean }>();
-  useEffect(() => {
+  const request = useRef(0);
+  const afterWrite = useRef<{ path: string; done: Promise<void> } | null>(null);
+  const read = useCallback(async (signal?: AbortSignal) => {
     if (!path) return;
+    // Background refreshes for this resource share the authoritative post-write read.
+    if (afterWrite.current?.path === path) return afterWrite.current.done;
+    afterWrite.current = null;
+    const id = ++request.current;
+    try {
+      const { data } = await api.get<T>(path, { signal });
+      if (!signal?.aborted && request.current === id) setResult({ path, revision, value: data });
+    } catch (error) {
+      if (signal?.aborted || request.current !== id) return;
+      setResult(last => ({ path, revision, failed: true, value: last?.path === path ? last.value : undefined }));
+      throw error;
+    }
+  }, [path, revision]);
+  const revalidate = useCallback(async () => {
+    if (!path) return;
+    const current = { path, done: read() };
+    afterWrite.current = current;
+    try {
+      await current.done;
+    } finally {
+      if (afterWrite.current === current) afterWrite.current = null;
+    }
+  }, [read, path]);
+  useEffect(() => {
     const controller = new AbortController();
-    api
-      .get<T>(path, { signal: controller.signal })
-      .then((r) => {
-        if (!controller.signal.aborted) setResult({ path, revision, value: r.data });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setResult((last) => ({
-            path,
-            revision,
-            failed: true,
-            value: last?.path === path ? last.value : undefined,
-          }));
-        }
-      });
+    void read(controller.signal).catch(() => {});
     return () => controller.abort();
-  }, [path, revision, refresh]);
+  }, [read, refresh]);
   const matched = result?.path === path ? result : undefined;
-  return { data: matched?.value, error: !!matched?.failed, reload: () => setRevision((v) => v + 1) };
+  return { data: matched?.value, error: !!matched?.failed, reload: () => setRevision((v) => v + 1), revalidate };
 }
 
 export function useJournal<T>(path: string | null, refresh: number | string = 0) {
