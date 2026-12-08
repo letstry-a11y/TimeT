@@ -122,11 +122,45 @@ function Chat({ account, query, route, updates, focusId }: { account: string; qu
   const lock = useRef(false);
   const awaiting = useRef(draft.pending);
   const end = useRef<HTMLDivElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const jump = useRef(false);
   const follow = useRef(true);
   const focused = useRef<string | null>(null);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const frame = shell.current;
+    if (!viewport || !frame || !navigator.maxTouchPoints) return;
+    // WebKit can pan the visual viewport as well as shrink it when editing.
+    let scheduled = 0;
+    function fit() {
+      if (!viewport || !frame) return;
+      if (viewport.scale === 1 && viewport.height > 0) {
+        frame.style.setProperty("--chat-visible-height", viewport.height + "px");
+        frame.style.setProperty("--chat-visible-top", viewport.offsetTop + "px");
+        if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight;
+      }
+    }
+    function schedule() {
+      cancelAnimationFrame(scheduled);
+      scheduled = requestAnimationFrame(fit);
+    }
+    fit();
+    viewport.addEventListener("resize", schedule);
+    viewport.addEventListener("scroll", schedule);
+    window.addEventListener("pageshow", schedule);
+    return () => {
+      cancelAnimationFrame(scheduled);
+      viewport.removeEventListener("resize", schedule);
+      viewport.removeEventListener("scroll", schedule);
+      window.removeEventListener("pageshow", schedule);
+      frame.style.removeProperty("--chat-visible-height");
+      frame.style.removeProperty("--chat-visible-top");
+    };
+  }, []);
+
 
   const acknowledgeCodex = useCallback((row: CodexTurn) => {
     if (row.client_message_id !== awaiting.current?.client_message_id) return;
@@ -413,7 +447,7 @@ function Chat({ account, query, route, updates, focusId }: { account: string; qu
     return words("语音转成草稿，核对后点 ↑ 发送。", "Dictation creates a draft. Review it, then tap ↑ to send.");
   }
   return (
-    <div className="chat-shell">
+    <div className="chat-shell" ref={shell}>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
       <header className="chat-bar"><div className="chat-brand"><Clock size={22} aria-hidden="true"/><span>TimeTracker</span></div>
         <nav><Link href="/dashboard"><CalendarDays size={16}/>{words("今日", "Today")}</Link><Link href="/knowledge"><BookOpen size={16}/>{words("知识树", "Library")}</Link>
@@ -488,7 +522,7 @@ function Chat({ account, query, route, updates, focusId }: { account: string; qu
             onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}/>
           <button type="submit" className="chat-send" disabled={incomplete || sending || voice !== "idle" || !canSend} aria-label={verifyingReceipt ? words("核对回执", "Check receipt") : words("发送消息", "Send message")}><ArrowUp size={21}/></button>
         </div>
-        <p className="chat-hint">{composerHint()}</p>
+        <p className="chat-hint" data-idle={canSend && !sending && !draft.pending}>{composerHint()}</p>
       </form></footer>
     </div>
   );

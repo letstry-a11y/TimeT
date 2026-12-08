@@ -105,3 +105,12 @@
   border-radius: 10px; background: var(--mint); color: var(--chat-green);
   text-decoration: none; font-weight: 600;
 }
+
+@media (any-pointer: coarse) {
+  .chat-shell {
+    position: fixed; inset-inline: 0; top: var(--chat-visible-top, 0px);
+    height: var(--chat-visible-height, 100dvh);
+  }
+  .chat-foot:has(textarea:focus) { padding-bottom: 6px; }
+  .chat-foot:has(textarea:focus) .chat-hint[data-idle="true"] { display: none; }
+}

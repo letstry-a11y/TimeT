@@ -72,6 +72,41 @@ final class JournalUITests: XCTestCase {
     }
 
     @available(iOS 17, *)
+    @MainActor func testComposerStaysAboveSoftwareKeyboard() async throws {
+        let account = try await makeAccount()
+        let app = login(account, link: URL(string: "timet://conversation")!)
+        let editor = app.webViews.textViews.firstMatch
+        let send = app.webViews.buttons["发送消息"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 25))
+        let restingEdge = editor.frame.maxY
+        editor.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        editor.typeText("keyboard test\nsecond line")
+        let visible = NSPredicate { _, _ in
+            let top = keyboard.frame.minY
+            return keyboard.exists && editor.isHittable && send.isHittable
+                && editor.frame.maxY <= top && send.frame.maxY <= top && editor.frame.minY > 0
+        }
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: visible, object: nil)], timeout: 8)
+        let proof = XCTAttachment(screenshot: app.screenshot())
+        proof.name = "Focused chat composer above software keyboard"
+        proof.lifetime = .keepAlways
+        add(proof)
+        let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "完成"])).firstMatch
+        XCTAssertTrue(done.isHittable)
+        done.tap()
+        let restored = NSPredicate { _, _ in !keyboard.exists && abs(editor.frame.maxY - restingEdge) < 5 }
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: restored, object: nil)], timeout: 8)
+        XCTAssertTrue((editor.value as? String)?.contains("second line") == true)
+        editor.tap()
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: visible, object: nil)], timeout: 8)
+        send.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let sent = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "second line")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 12))
+    }
+
+    @available(iOS 17, *)
     @MainActor func testIsolatedLoginDeepLinkAndBook() async throws {
         let account = try await makeAccount()
         let name = account.name, token = account.token
