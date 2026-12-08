@@ -312,6 +312,12 @@ async def test_today_receipt_for_completed_logs_and_daily_activity(authenticated
         assert not await codex_chat.verified_today_receipt(db_session, owner, invalid)
     assert not await codex_chat.verified_today_receipt(db_session, uuid4(), receipt)
 
+    plan_receipt = "已保存计划。" + link("log", plan.id)
+    assert await codex_chat.verified_today_receipt(db_session, owner, plan_receipt) == "已保存计划"
+    assert not await codex_chat.verified_today_receipt(db_session, uuid4(), plan_receipt)
+    for invalid in (link("log", log.id), link("entry", life.id), link("log", uuid4())):
+        assert not await codex_chat.verified_today_receipt(db_session, owner, plan_receipt + " " + invalid)
+
     host["reply"] = receipt
     binding = (await bind(authenticated_client)).json()["binding"]["id"]
     row = (await authenticated_client.post(URL + "/messages", json=message(binding))).json()
@@ -319,8 +325,10 @@ async def test_today_receipt_for_completed_logs_and_daily_activity(authenticated
     assert (row["reply"], row["links"]) == ("已记录", expected)
     async def recent(project, thread):
         return bridge.HistorySnapshot(status="ready", items=[
-            bridge.HistoryItem(role=role, text=receipt, turn_id="one") for role in ("user", "assistant")])
+            bridge.HistoryItem(role=role, text=receipt, turn_id="one") for role in ("user", "assistant")] + [
+                bridge.HistoryItem(role="assistant", text=plan_receipt, turn_id="two")])
     monkeypatch.setattr(bridge, "recent", recent)
     native = (await authenticated_client.get(URL + "/history", params={"binding_id": binding})).json()["items"]
     assert native[0]["text"] == receipt and not native[0]["links"]
     assert (native[1]["text"], native[1]["links"]) == ("已记录", expected)
+    assert (native[2]["text"], native[2]["links"]) == ("已保存计划", expected)

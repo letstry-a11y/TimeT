@@ -150,5 +150,6 @@ async def test_batch_commit_or_rollback_and_date_inheritance(authenticated_clien
     plans = await send(c, "计划 2025-02-04 13:00–13:45 阅读；14:00–14:30 阅读")
     assert plans["reply"]["status"] == "saved" and "计划" in plans["reply"]["message"]
     assert plans["reply"]["context_source_id"] is None
+    assert [link["href"] for link in plans["reply"]["links"]].count("/dashboard") == 1
     await db_session.refresh(goal)
     assert float(goal.accumulated_hours) == 1.25

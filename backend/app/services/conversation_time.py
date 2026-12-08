@@ -223,6 +223,8 @@ async def record(db, user_id, match, default_day=None, default_action=None):
         await update_goal_accumulated_hours(db, goal.id)
         suffix = f"已计入实际时间 {int((end - start).total_seconds() / 60)} 分钟。"
     reply = receipt(row, f"{day} {local_clock(start)}–{local_clock(end)} · {note} · {goal.title}。{suffix}")
+    if planned:
+        reply.links.append(MessageLink(label="查看今日", href="/dashboard"))
     return await reading_receipt(db, user_id, row, reply, book_title, planned)
 
 
@@ -266,7 +268,7 @@ async def record_batch(db, user_id, text):
         results.append(result)
     return MessageReply(status="saved" if any(r.status == "saved" for r in results) else "answer",
                         message="\n".join(f"{i}. {r.message}" for i, r in enumerate(results, 1)),
-                        links=[link for r in results for link in r.links])
+                        links=list({link.href: link for r in results for link in r.links}.values()))
 
 
 async def selected_change(db, user_id, command, recent, match, confirm):

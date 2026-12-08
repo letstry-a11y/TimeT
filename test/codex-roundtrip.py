@@ -115,6 +115,23 @@ async def verify(root):
             assert [m["client_message_id"] for m in synchronized["items"]] == [
                 command["client_message_id"], command["client_message_id"], None]
             assert synchronized["items"][-1]["text"] == "Follow-up from desktop"
+            before = await call("GET", "journal/day", params={"day": "2025-12-01"})
+            plan = await call("POST", "timelogs/planned", json=dict(goal_id=goal["id"], note="Plan",
+                              start_time="2025-12-01T03:00:00Z", end_time="2025-12-01T03:30:00Z"))
+            lookup.unlink()
+            request = dict(command, client_message_id=str(uuid4()), text="保存计划")
+            assert (await call("POST", prefix + "messages", json=request))["status"] == "pending"
+            plan_file, = (control / "requests").glob("*.json")
+            job = json.loads(plan_file.read_text())
+            plan_reply = f"已保存计划。[查看今日](https://time.trackinbal.win/dashboard#log-{plan['id']})"
+            (control / "jobs" / plan_file.name).write_text(json.dumps(dict(id=job["id"], action="send",
+                projectId=project, threadId=thread, turnId=str(uuid4()), state="done", text=plan_reply)))
+            saved = await call("GET", prefix + "messages/" + request["client_message_id"])
+            assert (saved["reply"], saved["links"]) == ("已保存计划", [{"label": "查看今日", "href": "/dashboard"}])
+            assert (await call("GET", "timelogs/" + plan["id"]))["status"] == "pending"
+            after = await call("GET", "journal/day", params={"day": "2025-12-01"})
+            assert after["actual_minutes"] == before["actual_minutes"] == 45
+            print("PASS: saved plan opens today, remains pending, adds zero actual minutes")
             print("PASS: native history reconciliation and desktop follow-up")
             print("PASS: unavailable inbox, manual recovery, one native submission, verified record and reply")
     finally:
