@@ -96,7 +96,7 @@ async def verify(root):
                 projectId=project, threadId=thread, turnId=str(uuid4()), state="done", text=reply)))
             result = await call("GET", prefix + "messages/" + command["client_message_id"])
             assert result["status"] == "completed" and result["reply"] == reply
-            assert [item["href"] for item in result["links"]] == [link]
+            assert result["links"] == [{"href": "/dashboard", "label": "查看今日"}]
             assert await call("POST", prefix + "messages", json=command) == result
             assert not list((control / "requests").glob("*.json"))
             assert [row["id"] for row in await call("GET", "timelogs")] == [log["id"]]

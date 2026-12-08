@@ -17,7 +17,16 @@ const messagePath = codexPath + "/messages";
 const trustedRecord = /^\/(?:tracker\?day=\d{4}-\d{2}-\d{2}#log-|dashboard\?day=\d{4}-\d{2}-\d{2}#entry-)[0-9a-f-]{36}$/i;
 const settled = (row: CodexTurn) => row.status === "completed" || row.status === "failed";
 
-type NativeMessage = { role: "user" | "assistant"; turn_id: string; text: string; client_message_id: string | null };
+function ReceiptLinks({ links, zh }: { links: CodexTurn["links"]; zh: boolean }) {
+  return <>{links.map(link => {
+    if (link.href === "/dashboard") return <Link className="chat-today" key={link.href} href="/dashboard">
+      <CalendarDays size={16} aria-hidden="true"/>{zh ? "查看今日" : "View today"}
+    </Link>;
+    return trustedRecord.test(link.href) ? <Link key={link.href} href={link.href}>{link.label}</Link> : null;
+  })}</>;
+}
+
+type NativeMessage = { links?: CodexTurn["links"]; role: "user" | "assistant"; turn_id: string; text: string; client_message_id: string | null };
 
 export function useBoundMessages(bindingId: string | undefined, temporary: ChatBinding | null, pendingId: string | undefined, acknowledged: (row: CodexTurn) => void, track: (row: CodexTurn) => void) {
   const project = temporary?.project_id, thread = temporary?.thread_id;
@@ -172,7 +181,7 @@ function WebTurns({ items, zh, speakingDisabled }: { items: CodexTurn[]; zh: boo
         : (zh ? "等待 Codex 回复…" : "Waiting for Codex…")}</p>}
       {row.status === "unknown" && <p role="status">{zh ? "回执待核对，请先查看原聊天。" : "Delivery is unconfirmed. Check the original chat."}</p>}
       {row.status === "failed" && <p role="status">{zh ? "本次请求失败，请在原聊天中核对。" : "The request failed. Check the original chat."}</p>}
-      {row.links.filter(link => trustedRecord.test(link.href)).map(link => <Link key={link.href} href={link.href}>{link.label}</Link>)}
+      <ReceiptLinks links={row.links} zh={zh}/>
     </div>
   </article>)}</>;
 }
@@ -200,7 +209,7 @@ export function CodexTurns({ items, native, zh, speakingDisabled }: {
       return <article key={m.turn_id + ":" + i} className="chat-turn">
         {m.role === "user" ? <div className="chat-user">{m.text}</div> :
           <div className="chat-reply"><div className="chat-label"><Orbit size={15} aria-hidden="true"/>Codex
-            <ReadAloud text={m.text} zh={zh} kind="reply" disabled={speakingDisabled}/></div><p>{m.text}</p></div>}
+            <ReadAloud text={m.text} zh={zh} kind="reply" disabled={speakingDisabled}/></div><p>{m.text}</p><ReceiptLinks links={m.links ?? []} zh={zh}/></div>}
       </article>;
     })}
     <WebTurns items={later} {...props}/>

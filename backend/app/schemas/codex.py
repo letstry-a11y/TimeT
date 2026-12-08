@@ -80,6 +80,7 @@ class NativeMessage(BaseModel):
     text: str
     turn_id: str
     client_message_id: UUID | None = None
+    links: list[MessageLink] = Field(default_factory=list)
 
 
 class NativeHistory(BaseModel):

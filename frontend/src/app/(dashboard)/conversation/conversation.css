@@ -99,3 +99,9 @@
 @media (max-width: 600px) {
   .chat-binding-dialog { margin: auto auto max(12px, env(safe-area-inset-bottom)); }
 }
+
+.chat-reply a.chat-today {
+  align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; margin-top: 6px;
+  border-radius: 10px; background: var(--mint); color: var(--chat-green);
+  text-decoration: none; font-weight: 600;
+}

@@ -5,7 +5,13 @@ const { randomUUID } = require('node:crypto');
 module.exports = async function runCodexChat({ c, ev, click, type, goto, wait, layout, intercept, screenshot }) {
   const project = { id: 'local-project', name: '个人时间管理' };
   const threads = [{ id: randomUUID(), name: '日常记录' }, { id: randomUUID(), name: '周复盘' }];
-  const entry = randomUUID();
+  const today = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
+  async function openToday(selector) {
+    await click(selector);
+    await wait('location.pathname === "/dashboard" && new URL(location.href).searchParams.get("day") === ' + JSON.stringify(today));
+    assert.equal(await ev('location.hash'), '');
+    await goto('/conversation');
+  }
   let online = true, binding = null, loseResponse = false, sending = 0, legacyWrites = 0;
   const messages = new Map();
   const desktop = new Map();
@@ -116,13 +122,14 @@ module.exports = async function runCodexChat({ c, ev, click, type, goto, wait, l
     await wait('document.querySelector(".chat-turn")?.innerText.includes("Mac")');
     const [row] = messages.values();
     assert.equal(row.binding_id, binding.id);
-    row.status = 'completed'; row.reply = '阅读 45 分钟。';
-    row.links = [{label:'查看记录',href:'/tracker?day=2026-12-03#log-' + entry}];
+    row.status = 'completed'; row.reply = '已记录';
+    row.links = [{label:'查看今日',href:'/dashboard'}];
     await goto('/conversation');
     await wait('document.querySelector(".chat-reply a") && document.querySelector("textarea").value===""');
     assert.equal(await ev('document.querySelector(".chat-reply a").getAttribute("href")'), row.links[0].href);
     assert.equal(sending, 1, 'Refresh or receipt recovery sent another command');
     await layout(390, 844); await screenshot('codex-receipt-mobile');
+    await openToday('.chat-today');
     await type('textarea', '给原聊天的草稿');
     bind(threads[1]); // Another device switched the account binding while this tab was open.
     await click('.chat-send');
@@ -148,6 +155,13 @@ module.exports = async function runCodexChat({ c, ev, click, type, goto, wait, l
     await goto('/conversation');
     await wait('document.body.innerText.includes("Recovered the original reply") && document.querySelector("textarea").value === ""');
     assert.equal(sending, 2, 'An untyped proxy 503 must recover the original turn');
+    desktop.set(threads[0].id, [
+      {role:'user', text:'补录昨天的阅读', turn_id:'backfill', client_message_id:null},
+      {role:'assistant', text:'已记录', turn_id:'backfill', client_message_id:null, links:row.links},
+    ]);
+    await goto('/conversation');
+    await wait('document.querySelector("article:not([id]) .chat-today")');
+    await openToday('article:not([id]) .chat-today');
     await type('textarea', 'Main chat draft');
     desktop.set(threads[1].id, [{role:'user', text:'Desktop-only question', turn_id:'original', client_message_id:null}]);
     await click('.chat-binding-trigger');
@@ -166,6 +180,6 @@ module.exports = async function runCodexChat({ c, ev, click, type, goto, wait, l
     await wait('document.querySelector("textarea")?.value === "Main chat draft"');
     assert.ok(!(await ev('document.body.innerText')).includes('Desktop-only question'));
     assert.deepEqual(interceptFailure, []);
-    console.log('PASS mobile Codex picker, pinned destination, offline draft, explicit send, lost receipt recovery, verified link and stale-device conflict');
+    console.log('PASS mobile Codex picker, pinned destination, offline draft, explicit send, lost receipt recovery, today and backfill receipt navigation, and stale-device conflict');
   } finally { await c('Fetch.disable'); intercept(null); }
 };

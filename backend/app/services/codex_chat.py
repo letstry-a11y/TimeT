@@ -9,8 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.codex import CodexBinding, CodexMessage
 from app.models.conversation import ConversationMessage
+from app.models.journal import DailyActivity
 from app.models.time_log import TimeLog, TimeLogStatus, TimeLogType
-from app.schemas.codex import Binding, BindingState, Choice, Choices, Turn
+from app.schemas.codex import Binding, BindingState, Choice, Choices, NativeHistory, NativeMessage, Turn
 from app.schemas.conversation import MessageLink
 from app.services import codex_transport as bridge
 from app.services.journal import local_day, lock_journal_user
@@ -20,7 +21,10 @@ INBOX_UNAVAILABLE = "Mac 的聊天发件目录暂时不可写。"
 CHANGED = "聊天绑定已变更，请刷新后确认发送目标。"
 UNKNOWN = "暂时无法确认投递结果，请查看原聊天。"
 FAILED = "这次请求未完成，请查看原聊天。"
-RECORD = re.compile(r"#log-([a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})(?![a-zA-Z0-9-])")
+UUID_PATTERN = r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"
+RECORD = re.compile(rf"#log-({UUID_PATTERN})(?![a-zA-Z0-9-])")
+TODAY_REFERENCE = rf"\[查看今日\]\(https://time\.trackinbal\.win/dashboard#(log|entry)-({UUID_PATTERN})\)"
+TODAY_RECEIPT = re.compile(rf"已记录[。.]?(?:\s*{TODAY_REFERENCE}){{1,20}}")
 
 
 def require_configured(owner):
@@ -117,20 +121,55 @@ async def find_message(db, owner, client_id):
         CodexMessage.user_id == owner, CodexMessage.client_message_id == client_id))
 
 
+def today_link():
+    return MessageLink(label="查看今日", href="/dashboard")
+
+
+def finished(log):
+    return not log.is_running and log.end_time is not None and (
+        log.log_type != TimeLogType.PLANNED or log.status == TimeLogStatus.COMPLETED)
+
+
+async def verified_today_receipt(db, owner, text):
+    if not TODAY_RECEIPT.fullmatch(text.strip()):
+        return False
+    references = {(kind, UUID(value)) for kind, value in re.findall(TODAY_REFERENCE, text)}
+    logs = {value for kind, value in references if kind == "log"}
+    if logs:
+        rows = await db.scalars(select(TimeLog).where(TimeLog.user_id == owner, TimeLog.id.in_(logs)))
+        if logs != {row.id for row in rows if finished(row)}:
+            return False
+    activities = {value for kind, value in references if kind == "entry"}
+    if activities:
+        ids = await db.scalars(select(DailyActivity.id).where(
+            DailyActivity.user_id == owner, DailyActivity.id.in_(activities)))
+        if activities != set(ids):
+            return False
+    return True
+
+
 async def as_turn(db, row):
     turn = Turn.model_validate(row)
     # A model's prose alone cannot prove a record exists. Derive links from the
     # authenticated database and never expose an arbitrary URL from the bridge.
     if row.status == "completed" and row.reply:
+        if await verified_today_receipt(db, row.user_id, row.reply):
+            turn.reply, turn.links = "已记录", [today_link()]
+            return turn
         ids = list(dict.fromkeys(UUID(match) for match in RECORD.findall(row.reply)))[:20]
         if ids:
             logs = (await db.scalars(select(TimeLog).where(TimeLog.user_id == row.user_id, TimeLog.id.in_(ids)))).all()
+            if not TODAY_RECEIPT.fullmatch(row.reply.strip()) and len(logs) == len(ids) and all(
+                    finished(log) and log.created_at >= row.created_at for log in logs):
+                # Legacy replies may also contain a question or a partial failure.
+                # Preserve their wording; explicit save receipts above can be compacted.
+                turn.links = [today_link()]
+                return turn
             indexed = {log.id: log for log in logs}
             for log_id in ids:
                 log = indexed.get(log_id)
                 if log:
-                    actual = not log.is_running and log.end_time and (
-                        log.log_type != TimeLogType.PLANNED or log.status == TimeLogStatus.COMPLETED)
+                    actual = finished(log)
                     parts = ["已记录"] if actual and log.created_at >= row.created_at else []
                     if log.note:
                         parts.append(log.note)
@@ -241,8 +280,6 @@ async def history(db, owner, binding_id, limit, target=None):
 
 
 async def native_history(db, owner, binding_id, target):
-    from app.schemas.codex import NativeHistory, NativeMessage
-
     require_configured(owner)
     binding = await selected_target(db, owner, binding_id, target)
     try:
@@ -257,6 +294,11 @@ async def native_history(db, owner, binding_id, target):
         lookup = dict((await db.execute(select(CodexMessage.request_id, CodexMessage.client_message_id).where(
             CodexMessage.user_id == owner, CodexMessage.project_id == binding.project_id,
             CodexMessage.thread_id == binding.thread_id, CodexMessage.request_id.in_(request_ids)))).all())
-    return NativeHistory(status=result.status, items=[
-        NativeMessage(role=item.role, text=item.text, turn_id=item.turn_id,
-                      client_message_id=lookup.get(item.request_id)) for item in result.items])
+    items = []
+    for item in result.items:
+        message = NativeMessage(role=item.role, text=item.text, turn_id=item.turn_id,
+                                client_message_id=lookup.get(item.request_id))
+        if item.role == "assistant" and await verified_today_receipt(db, owner, item.text):
+            message.text, message.links = "已记录", [today_link()]
+        items.append(message)
+    return NativeHistory(status=result.status, items=items)

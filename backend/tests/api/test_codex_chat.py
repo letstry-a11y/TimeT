@@ -288,3 +288,39 @@ async def test_temporary_target_history_and_pinned_send(authenticated_client, ho
     assert (await bind(client, "b", home)).status_code == 200
     assert (await client.post(URL + "/messages", json=command)).status_code == 409
     assert len(host["sent"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_today_receipt_for_completed_logs_and_daily_activity(authenticated_client, host, db_session, test_user, monkeypatch):
+    from app.models.journal import DailyActivity
+    from app.services import codex_chat
+
+    owner = test_user.id
+    goal = Goal(user_id=owner, title="Reading", year=2026)
+    db_session.add(goal)
+    await db_session.flush()
+    interval = dict(start_time=datetime(2026, 12, 7, 1), end_time=datetime(2026, 12, 7, 2))
+    log = TimeLog(user_id=owner, goal_id=goal.id, log_type=TimeLogType.MANUAL, **interval)
+    life = DailyActivity(user_id=owner, category="daily", note="Family", **interval)
+    plan = TimeLog(user_id=owner, goal_id=goal.id, log_type=TimeLogType.PLANNED, **interval)
+    db_session.add_all([log, life, plan])
+    await db_session.commit()
+    def link(kind, value):
+        return f"[查看今日](https://time.trackinbal.win/dashboard#{kind}-{value})"
+    receipt = "已记录。" + link("log", log.id) + " " + link("entry", life.id)
+    for invalid in ("已记录。", "已记录。" + link("log", plan.id), receipt + " " + link("entry", uuid4())):
+        assert not await codex_chat.verified_today_receipt(db_session, owner, invalid)
+    assert not await codex_chat.verified_today_receipt(db_session, uuid4(), receipt)
+
+    host["reply"] = receipt
+    binding = (await bind(authenticated_client)).json()["binding"]["id"]
+    row = (await authenticated_client.post(URL + "/messages", json=message(binding))).json()
+    expected = [{"label": "查看今日", "href": "/dashboard"}]
+    assert (row["reply"], row["links"]) == ("已记录", expected)
+    async def recent(project, thread):
+        return bridge.HistorySnapshot(status="ready", items=[
+            bridge.HistoryItem(role=role, text=receipt, turn_id="one") for role in ("user", "assistant")])
+    monkeypatch.setattr(bridge, "recent", recent)
+    native = (await authenticated_client.get(URL + "/history", params={"binding_id": binding})).json()["items"]
+    assert native[0]["text"] == receipt and not native[0]["links"]
+    assert (native[1]["text"], native[1]["links"]) == ("已记录", expected)
