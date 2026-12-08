@@ -255,3 +255,36 @@ async def test_two_devices_retry_while_dispatch_in_flight(authenticated_client, 
         assert completed.status == "completed"
         assert len(host["sent"]) == 1
         assert (await codex_chat.poll(second, test_user.id, request.client_message_id)).status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_temporary_target_history_and_pinned_send(authenticated_client, host, monkeypatch):
+    client = authenticated_client
+    home = (await bind(client)).json()["binding"]["id"]
+    target = {"project_id": "p", "thread_id": "b"}
+    params = {**target, "binding_id": home}
+    preview = await client.post(URL + "/preview", json={**target, "expected_binding_id": home})
+    assert preview.json()["thread_id"] == "b"
+    command = {**message(home), "target": target}
+    assert (await client.post(URL + "/messages", json=command)).json()["status"] == "completed"
+    assert (await client.post(URL + "/messages", json={**command, "target": None})).status_code == 409
+    assert (await client.get(URL + "/messages", params={"binding_id": home})).json()["items"] == []
+    assert (await client.get(URL + "/messages", params=params)).json()["items"][0]["text"] == command["text"]
+    poll = URL + "/messages/" + command["client_message_id"]
+    assert (await client.get(poll)).status_code == 404
+    assert (await client.get(poll, params=params)).status_code == 200
+    assert (await client.get(URL + "/binding")).json()["binding"]["thread_id"] == "a"
+
+    async def recent(project, thread):
+        assert (project, thread) == ("p", "b")
+        return bridge.HistorySnapshot(status="ready", items=[
+            bridge.HistoryItem(role="user", text="identical", turn_id="desktop"),
+            bridge.HistoryItem(role="user", text="identical", turn_id="web", request_id=host["sent"][0])])
+
+    monkeypatch.setattr(bridge, "recent", recent)
+    rows = (await client.get(URL + "/history", params=params)).json()["items"]
+    assert [x["client_message_id"] for x in rows] == [None, command["client_message_id"]]
+    assert (await client.get(URL + "/history", params={**params, "thread_id": "other"})).status_code == 404
+    assert (await bind(client, "b", home)).status_code == 200
+    assert (await client.post(URL + "/messages", json=command)).status_code == 409
+    assert len(host["sent"]) == 1

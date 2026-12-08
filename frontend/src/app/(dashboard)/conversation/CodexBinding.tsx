@@ -15,16 +15,37 @@ export function useChatBinding() {
   const [state, setState] = useState<BindingState | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const latest = useRef(0);
+  const [temporary, setTemporary] = useState<ChatBinding | null>(null);
+  const selected = useRef<ChatBinding | null>(null);
+  const switchTo = useCallback((next: ChatBinding | null) => {
+    latest.current++;
+    selected.current = next;
+    setTemporary(next);
+  }, []);
   const accept = useCallback((next: BindingState) => {
     latest.current++;
+    switchTo(null);
     setState(next);
     setUnavailable(false);
-  }, []);
+  }, [switchTo]);
   const refresh = useCallback(async () => {
     const version = ++latest.current;
     try {
       const { data } = await api.get<BindingState>(codexPath + "/binding", { timeout: 9000 });
-      if (version === latest.current) accept(data);
+      if (version !== latest.current) return;
+      const target = selected.current;
+      if (target && data.binding?.id === target.id) {
+        let online = false;
+        if (data.host_online && !data.unavailable_reason) {
+          try {
+            await api.post(codexPath + "/preview", {
+              project_id: target.project_id, thread_id: target.thread_id, expected_binding_id: target.id,
+            }, { timeout: 9000 });
+            online = true;
+          } catch { /* Keep the selected title and draft until the target is available. */ }
+        }
+        if (version === latest.current) { setState({ ...data, online }); setUnavailable(false); }
+      } else accept(data);
     } catch {
       if (version === latest.current) setUnavailable(true);
     }
@@ -51,16 +72,19 @@ export function useChatBinding() {
       window.removeEventListener("offline", offline);
     };
   }, [refresh]);
-  return { state, unavailable, accept, refresh };
+  return { state, unavailable, accept, refresh, temporary, switchTo };
 }
 
 type Props = {
   state: BindingState; unavailable: boolean; zh: boolean;
+  temporary: ChatBinding | null; switchTo: (next: ChatBinding | null) => void;
   accept: (next: BindingState) => void; refresh: () => Promise<void>;
 };
 
-export function BindingPicker({ state, unavailable, zh, accept, refresh }: Props) {
+export function BindingPicker({ state, unavailable, zh, accept, refresh, temporary, switchTo }: Props) {
   const { binding } = state;
+  const current = temporary ?? binding;
+  const expected = useRef<string | null>(null);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [projects, setProjects] = useState<Choice[]>([]);
@@ -97,18 +121,28 @@ export function BindingPicker({ state, unavailable, zh, accept, refresh }: Props
 
   function start() {
     setLoadedRoute(null); setProjects([]); setThreads([]); setProject(""); setThread(""); setError(false); setSaveError(false);
+    expected.current = binding?.id ?? null;
     setOpen(true);
     void refresh();
   }
 
-  async function save(clear: boolean) {
+  async function save(clear: boolean, preview = false) {
     if (busy || (!clear && (!project || !thread))) return;
     setBusy(true); setSaveError(false);
     try {
+      if (preview) {
+        const { data } = await api.post<ChatBinding>(codexPath + "/preview", {
+          project_id: project, thread_id: thread, expected_binding_id: expected.current,
+        }, { timeout: 10000 });
+        switchTo(data.thread_id === binding?.thread_id && data.project_id === binding.project_id ? null : data);
+        void refresh();
+        dialog.current?.close();
+        return;
+      }
       const { data } = clear
-        ? await api.delete<BindingState>(codexPath + "/binding", { params: { expected_binding_id: binding?.id }, timeout: 10000 })
+        ? await api.delete<BindingState>(codexPath + "/binding", { params: { expected_binding_id: expected.current }, timeout: 10000 })
         : await api.put<BindingState>(codexPath + "/binding", {
-          project_id: project, thread_id: thread, expected_binding_id: binding?.id ?? null,
+          project_id: project, thread_id: thread, expected_binding_id: expected.current,
         }, { timeout: 10000 });
       dialog.current?.close();
       accept(data);
@@ -120,7 +154,7 @@ export function BindingPicker({ state, unavailable, zh, accept, refresh }: Props
   return <div className="chat-binding">
     <button className="chat-binding-trigger" type="button" onClick={start} aria-haspopup="dialog">
       <Orbit aria-hidden="true" size={17}/>
-      <span className="chat-binding-name">{binding ? binding.project_name + " › " + binding.thread_name : words("绑定 Codex 聊天", "Link a Codex chat")}</span>
+      <span className="chat-binding-name">{current ? (temporary ? words("临时 · ", "Temporary · ") : "") + current.project_name + " › " + current.thread_name : words("绑定 Codex 聊天", "Link a Codex chat")}</span>
       {binding && <span className="chat-binding-status" data-online={connected}>{status}</span>}
       <ChevronDown aria-hidden="true" size={15}/>
     </button>
@@ -144,8 +178,10 @@ export function BindingPicker({ state, unavailable, zh, accept, refresh }: Props
       </> : <p role="status">{inboxUnavailable ? words("Mac 在线，聊天发件目录暂时不可写。", "The Mac is online, but its chat inbox is not writable.") : words("等待本机连接。", "Waiting for the Mac to connect.")} <button type="button" onClick={refresh}>{words("检查连接", "Check connection")}</button></p>}
       {saveError && <p role="alert">{words("绑定未确认，请核对当前聊天后再试。", "Could not confirm the change. Check the current chat and try again.")}</p>}
       <div className="chat-binding-actions">
-        {binding && <button type="button" disabled={busy} onClick={() => void save(true)}>{words("解除绑定", "Unlink")}</button>}
-        <button type="button" className="chat-bind-save" disabled={busy || !online || !thread} onClick={() => void save(false)}>{words("绑定此聊天", "Link this chat")}</button>
+        {temporary && <button type="button" disabled={busy} onClick={() => { switchTo(null); void refresh(); dialog.current?.close(); }}>{words("回主聊天", "Back to main chat")}</button>}
+        {binding && <button type="button" className="chat-open-temporary" disabled={busy || !online || !thread} onClick={() => void save(false, true)}>{words("临时打开", "Open temporarily")}</button>}
+        {binding && <button type="button" disabled={busy} onClick={() => { if (window.confirm(words("解除主聊天绑定？原聊天和草稿会保留。", "Unlink the main chat? Your conversation and draft will be kept."))) void save(true); }}>{words("解除绑定", "Unlink")}</button>}
+        <button type="button" className="chat-bind-save" disabled={busy || !online || !thread} onClick={() => void save(false)}>{words("设为主聊天", "Set as main chat")}</button>
       </div>
     </dialog>}
   </div>;

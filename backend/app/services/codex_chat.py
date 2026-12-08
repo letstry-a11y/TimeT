@@ -76,6 +76,18 @@ async def current_binding(db, owner, expected):
     return binding
 
 
+async def selected_target(db, owner, binding_id, target):
+    home = await current_binding(db, owner, binding_id)
+    if not home:
+        raise HTTPException(409, CHANGED)
+    if target is None:
+        return Binding.model_validate(home)
+    project = unique_target(await projects(owner), target.project_id)
+    thread = unique_target(project.threads, target.thread_id)
+    return Binding(id=home.id, project_id=project.id, project_name=project.title,
+                   thread_id=thread.id, thread_name=thread.title)
+
+
 async def choose(db, owner, command):
     project = unique_target(await projects(owner), command.project_id)
     thread = unique_target(project.threads, command.thread_id)
@@ -156,10 +168,11 @@ async def accept_receipt(db, row, receipt):
     return await apply_status(db, row, "pending", error=pending_detail)
 
 
-async def poll(db, owner, client_id):
+async def poll(db, owner, client_id, binding_id=None, target=None):
     require_configured(owner)
     row = await find_message(db, owner, client_id)
-    binding = await db.get(CodexBinding, owner)
+    binding = (await selected_target(db, owner, binding_id, target) if binding_id is not None
+               else await db.get(CodexBinding, owner))
     if not binding or not row or (row.project_id, row.thread_id) != (binding.project_id, binding.thread_id):
         raise HTTPException(404, "没有这条发送记录。")
     turn = await resolve_status(db, row)
@@ -183,13 +196,13 @@ async def resolve_status(db, row):
 async def send(db: AsyncSession, owner, command):
     require_configured(owner)
     await lock_journal_user(db, owner)
-    binding = await current_binding(db, owner, command.binding_id)
+    binding = await selected_target(db, owner, command.binding_id, command.target)
     row = await find_message(db, owner, command.client_message_id)
     if row:
-        if (row.binding_id, row.text) != (command.binding_id, command.text):
+        if (row.binding_id, row.project_id, row.thread_id, row.text) != (binding.id, binding.project_id, binding.thread_id, command.text):
             raise HTTPException(409, "这个消息编号已用于其他内容或聊天。")
         await db.commit()
-        return await poll(db, owner, command.client_message_id)
+        return await resolve_status(db, row)
     if await db.scalar(select(ConversationMessage.id).where(ConversationMessage.user_id == owner,
                        ConversationMessage.client_message_id == command.client_message_id)):
         raise HTTPException(409, "这个消息编号已用于时间管家。")
@@ -213,9 +226,9 @@ async def send(db: AsyncSession, owner, command):
     return await accept_receipt(db, row, receipt)
 
 
-async def history(db, owner, binding_id, limit):
+async def history(db, owner, binding_id, limit, target=None):
     require_configured(owner)
-    binding = await current_binding(db, owner, binding_id)
+    binding = await selected_target(db, owner, binding_id, target)
     rows = (await db.scalars(select(CodexMessage).where(
         CodexMessage.user_id == owner, CodexMessage.project_id == binding.project_id,
         CodexMessage.thread_id == binding.thread_id).order_by(CodexMessage.id.desc()).limit(limit))).all()
@@ -225,3 +238,25 @@ async def history(db, owner, binding_id, limit):
     for turn in turns:
         turn.binding_id = binding_id
     return turns
+
+
+async def native_history(db, owner, binding_id, target):
+    from app.schemas.codex import NativeHistory, NativeMessage
+
+    require_configured(owner)
+    binding = await selected_target(db, owner, binding_id, target)
+    try:
+        result = await bridge.recent(binding.project_id, binding.thread_id)
+    except bridge.BridgeRejected as exc:
+        raise HTTPException(exc.status, "无法读取此聊天。") from None
+    except (bridge.BridgeOffline, bridge.BridgeUnknown):
+        raise HTTPException(503, "暂时无法读取本机聊天。") from None
+    request_ids = {item.request_id for item in result.items if item.request_id}
+    lookup = {}
+    if request_ids:
+        lookup = dict((await db.execute(select(CodexMessage.request_id, CodexMessage.client_message_id).where(
+            CodexMessage.user_id == owner, CodexMessage.project_id == binding.project_id,
+            CodexMessage.thread_id == binding.thread_id, CodexMessage.request_id.in_(request_ids)))).all())
+    return NativeHistory(status=result.status, items=[
+        NativeMessage(role=item.role, text=item.text, turn_id=item.turn_id,
+                      client_message_id=lookup.get(item.request_id)) for item in result.items])

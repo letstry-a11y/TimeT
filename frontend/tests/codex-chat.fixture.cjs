@@ -8,6 +8,7 @@ module.exports = async function runCodexChat({ c, ev, click, type, goto, wait, l
   const entry = randomUUID();
   let online = true, binding = null, loseResponse = false, sending = 0, legacyWrites = 0;
   const messages = new Map();
+  const desktop = new Map();
   let failBeforeDispatch = false, finishOffline;
   let archived = false;
   let inboxBlocked = false, proxyUnavailable = false;
@@ -35,8 +36,14 @@ module.exports = async function runCodexChat({ c, ev, click, type, goto, wait, l
         assert.equal(sent.expected_binding_id, binding?.id ?? null);
         assert.equal(sent.project_id, project.id);
         bind(threads.find(t => t.id === sent.thread_id)); data = state();
+      } else if (route === '/preview') {
+        const chosen = JSON.parse(request.postData);
+        assert.equal(chosen.expected_binding_id, binding.id);
+        data = {...binding, thread_id:chosen.thread_id, thread_name:threads.find(t => t.id === chosen.thread_id).name};
+      } else if (route === '/history') {
+        data = {status:'ready', items:desktop.get(url.searchParams.get('thread_id') || binding.thread_id) || []};
       } else if (route === '/messages' && method === 'GET') {
-        data = {items: Array.from(messages.values()).filter(row => row.binding_id === url.searchParams.get('binding_id'))};
+        data = {items: Array.from(messages.values()).filter(row => row.binding_id === url.searchParams.get('binding_id') && (row.target?.thread_id || binding.thread_id) === (url.searchParams.get('thread_id') || binding.thread_id))};
       } else if (route === '/messages' && method === 'POST') {
         const sent = JSON.parse(request.postData);
         if (sent.binding_id !== binding.id) { status = 409; data = {detail:'stale binding'}; }
@@ -141,6 +148,23 @@ module.exports = async function runCodexChat({ c, ev, click, type, goto, wait, l
     await goto('/conversation');
     await wait('document.body.innerText.includes("Recovered the original reply") && document.querySelector("textarea").value === ""');
     assert.equal(sending, 2, 'An untyped proxy 503 must recover the original turn');
+    await type('textarea', 'Main chat draft');
+    desktop.set(threads[1].id, [{role:'user', text:'Desktop-only question', turn_id:'original', client_message_id:null}]);
+    await click('.chat-binding-trigger');
+    await wait('document.querySelector("dialog select")?.options.length===2');
+    await select(0, project.id);
+    await wait('document.querySelectorAll("dialog select")[1]?.options.length===3');
+    await select(1, threads[1].id);
+    await click('.chat-open-temporary');
+    await wait('document.body.innerText.includes("Desktop-only question") && document.querySelector("textarea")?.value === ""');
+    assert.equal(binding.thread_id, threads[0].id);
+    await type('textarea', 'Temporary reply');
+    await click('.chat-send');
+    await wait('document.querySelector(".chat-turn:last-of-type")?.innerText.includes("Temporary reply")');
+    assert.equal(Array.from(messages.values()).at(-1).target.thread_id, threads[1].id);
+    await goto('/conversation');
+    await wait('document.querySelector("textarea")?.value === "Main chat draft"');
+    assert.ok(!(await ev('document.body.innerText')).includes('Desktop-only question'));
     assert.deepEqual(interceptFailure, []);
     console.log('PASS mobile Codex picker, pinned destination, offline draft, explicit send, lost receipt recovery, verified link and stale-device conflict');
   } finally { await c('Fetch.disable'); intercept(null); }

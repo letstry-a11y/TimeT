@@ -100,6 +100,22 @@ async def verify(root):
             assert await call("POST", prefix + "messages", json=command) == result
             assert not list((control / "requests").glob("*.json"))
             assert [row["id"] for row in await call("GET", "timelogs")] == [log["id"]]
+            params = {"binding_id": command["binding_id"]}
+            assert (await call("GET", prefix + "history", params=params))["status"] == "pending"
+            lookup, = (control / "requests").glob("*.json")
+            query = json.loads(lookup.read_text())
+            assert (query["action"], query["projectId"], query["threadId"]) == ("history", project, thread)
+            native_turn = json.loads((control / "jobs" / jobfile.name).read_text())["turnId"]
+            native = [dict(role="user", text=command["text"], turnId=native_turn),
+                      dict(role="assistant", text=reply, turnId=native_turn),
+                      dict(role="user", text="Follow-up from desktop", turnId="next-turn")]
+            (control / "jobs" / lookup.name).write_text(json.dumps(dict(query, state="done", messages=native)))
+            synchronized = await call("GET", prefix + "history", params=params)
+            assert synchronized["status"] == "ready"
+            assert [m["client_message_id"] for m in synchronized["items"]] == [
+                command["client_message_id"], command["client_message_id"], None]
+            assert synchronized["items"][-1]["text"] == "Follow-up from desktop"
+            print("PASS: native history reconciliation and desktop follow-up")
             print("PASS: unavailable inbox, manual recovery, one native submission, verified record and reply")
     finally:
         server.shutdown()

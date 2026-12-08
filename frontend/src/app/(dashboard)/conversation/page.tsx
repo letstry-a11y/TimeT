@@ -15,7 +15,8 @@ import { recordVoice, transcribeVoice, AudioCapture } from "@/lib/voice";
 import { ReadAloud, stopReadAloud } from "@/components/journal/ReadAloud";
 import { useTranslation } from "@/i18n";
 import { useAuthStore } from "@/store/auth";
-import { BindingPicker, useChatBinding } from "./CodexBinding";
+import { useChatUpdates } from "./useChatUpdates";
+import { BindingPicker, codexPath, type ChatBinding, useChatBinding } from "./CodexBinding";
 import { CodexTurns, useBoundMessages, type CodexTurn } from "./CodexThread";
 import "./conversation.css";
 
@@ -59,8 +60,9 @@ function RecordingClock() {
   return <time aria-hidden="true">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} / 1:00</time>;
 }
 
-function Chat({ account, query, route }: { account: string; query: string; route: ReturnType<typeof useChatBinding> }) {
-  const binding = route.state?.binding;
+function Chat({ account, query, route, updates, focusId }: { account: string; query: string; route: ReturnType<typeof useChatBinding>;
+  updates: ReturnType<typeof useChatUpdates> & { open: () => Promise<void> }; focusId: string | null }) {
+  const binding = route.temporary ?? route.state?.binding;
   const boundId = binding?.id;
   const canSend = !route.unavailable && (!binding || route.state?.online);
   const { isZh: zh } = useTranslation();
@@ -123,6 +125,8 @@ function Chat({ account, query, route }: { account: string; query: string; route
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const jump = useRef(false);
+  const follow = useRef(true);
+  const focused = useRef<string | null>(null);
 
   const acknowledgeCodex = useCallback((row: CodexTurn) => {
     if (row.client_message_id !== awaiting.current?.client_message_id) return;
@@ -133,7 +137,9 @@ function Chat({ account, query, route }: { account: string; query: string; route
       ? { text: "", context: prev.context, pending: null } : prev);
     setError("");
   }, []);
-  const codex = useBoundMessages(boundId, draft.pending?.client_message_id, acknowledgeCodex);
+  const track = updates.track;
+  const trackTurn = useCallback((row: CodexTurn) => { if (binding) track(binding, row); }, [binding, track]);
+  const codex = useBoundMessages(boundId, route.temporary, draft.pending?.client_message_id, acknowledgeCodex, trackTurn);
 
   useEffect(() => {
     if (compose === "book" && input.current?.value === bookTemplate) {
@@ -208,10 +214,14 @@ function Chat({ account, query, route }: { account: string; query: string; route
   useTimeTrackerChanges(boundId ? [] : ["conversation"], syncHistory);
 
   useEffect(() => {
-    if (!jump.current) return;
+    if (boundId && focusId && focused.current !== focusId) {
+      const message = document.getElementById("receipt-" + focusId);
+      if (message) { message.scrollIntoView({block: "center"}); focused.current = focusId; return; }
+    }
+    if (!jump.current && !(boundId && follow.current)) return;
     jump.current = false;
     end.current?.scrollIntoView({ block: "end" });
-  }, [messages, codex.items]);
+  }, [messages, codex.items, codex.native, boundId, focusId]);
 
   useEffect(() => {
     setNodeTitle("");
@@ -409,19 +419,26 @@ function Chat({ account, query, route }: { account: string; query: string; route
         <nav><Link href="/dashboard"><CalendarDays size={16}/>{words("今日", "Today")}</Link><Link href="/knowledge"><BookOpen size={16}/>{words("知识树", "Library")}</Link>
           <Link href="/dashboard" onClick={() => { cancelVoice(); stopReadAloud(); }} aria-label={words("关闭对话，回到今日手帐", "Close conversation and open journal")}><X size={20}/></Link></nav>
       </header>
-      {route.state && <BindingPicker state={route.state} unavailable={route.unavailable} zh={zh} accept={route.accept} refresh={route.refresh}/>}
+      {route.state && <BindingPicker state={route.state} unavailable={route.unavailable} zh={zh} accept={route.accept} refresh={route.refresh} temporary={route.temporary} switchTo={route.switchTo}/>}
+      {updates.notice && <button className="chat-more" type="button" onClick={() => void updates.open().catch(() => {
+        setError(words("暂时无法打开这段聊天。", "This chat is currently unavailable."));
+      })}>{updates.notice.target.thread_name} · {words("查看新回执", "View update")}</button>}
       <div ref={list} className="chat-scroll" onScroll={() => {
         const scroll = list.current;
-        if (scroll && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 50) setUnseen(false);
+        if (scroll) {
+          follow.current = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 90;
+          if (follow.current) setUnseen(false);
+        }
       }}>
         <div className="chat-thread">
           <h1 className={binding ? "sr-only" : undefined}>{binding ? binding.thread_name : words("记录对话", "Journal conversation")}</h1>
           {binding ? <>
             {codex.failed && <p role="alert">{words("暂时读不到聊天回执。", "Chat receipts are unavailable.")} <button onClick={codex.check}>{words("再查一次", "Check again")}</button></p>}
-            {codex.loaded && !codex.items.length && !codex.failed && <p className="chat-bound-empty">
-              {words("从这里发送的消息和 Codex 回复会显示在下方。", "Messages sent here and their Codex replies will appear below.")}
+            {codex.loaded && codex.nativeReady && !codex.items.length && !codex.native.length && !codex.failed && <p className="chat-bound-empty">
+              {words("这段聊天还没有消息。", "This chat has no messages yet.")}
             </p>}
-            <CodexTurns items={codex.items} zh={zh} speakingDisabled={voice !== "idle"}/>
+            {codex.nativeFailed && <p role="status">{words("暂时无法同步桌面历史。", "Desktop history is unavailable.")} <button onClick={codex.check}>{words("重试", "Retry")}</button></p>}
+            <CodexTurns native={codex.native} items={codex.items} zh={zh} speakingDisabled={voice !== "idle"}/>
           </> : <>
           {history === "loading" && <p role="status">{words("正在读取对话…", "Loading conversation…")}</p>}
           {history === "error" && <p role="alert">{words("暂时读不到历史对话。", "Conversation history is unavailable.")} <button onClick={() => reload((v) => v + 1)}>{words("重试", "Retry")}</button></p>}
@@ -479,11 +496,24 @@ function Chat({ account, query, route }: { account: string; query: string; route
 
 function AccountConversation({ account, query }: { account: string; query: string }) {
   const route = useChatBinding();
+  const home = route.state?.binding ?? null;
+  const updates = useChatUpdates(home, route.temporary ?? home);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  async function open() {
+    const watch = updates.notice;
+    if (!watch || !home) return;
+    const { data } = await api.post<ChatBinding>(codexPath + "/preview", {
+      expected_binding_id: home.id, project_id: watch.target.project_id, thread_id: watch.target.thread_id,
+    });
+    setFocusId(watch.id);
+    route.switchTo(data.thread_id === home.thread_id ? null : data);
+    void route.refresh();
+  }
   const { isZh } = useTranslation();
   if (!route.state) return <div className="chat-shell chat-start" role="status">
     {route.unavailable ? <>{isZh ? "暂时无法确认当前聊天。" : "The current chat could not be verified."}<button onClick={route.refresh}>{isZh ? "重新连接" : "Reconnect"}</button></> : (isZh ? "正在打开对话…" : "Opening conversation…")}
   </div>;
-  return <Chat key={query + ":" + (route.state.binding?.id ?? "journal")} account={account} query={query} route={route}/>;
+  return <Chat key={query + ":" + (route.state.binding?.id ?? "journal") + ":" + (route.temporary?.thread_id ?? "")} account={account} query={query} route={route} updates={{...updates, open}} focusId={focusId}/>;
 }
 
 function Conversation() {

@@ -170,6 +170,31 @@ class BridgeTests(unittest.TestCase):
             self.write(path, dict(job, turnId="original", state="done", text="ok"))
             self.assertEqual(restarted.get(self.rid)["reply"], "ok")
 
+    def test_native_history_is_read_only_coalesced_and_target_scoped(self):
+        target = dict(project_id="work", thread_id=self.tid)
+        self.adapter.submit(self.message)
+        _, sent = self.host_accept()
+        for _ in range(2):
+            self.assertEqual(self.adapter.recent(target), {"status": "pending", "items": []})
+        (path,) = (self.control / "requests").glob("*.json")
+        request = json.loads(path.read_text())
+        self.assertEqual(request["action"], "history")
+        self.assertNotIn("text", request)
+        messages = [dict(role="user", turnId="native", text="same"),
+                    dict(role="user", turnId="web", text="same", clientId=str(uuid.UUID(sent["id"]))),
+                    dict(role="assistant", turnId="web", text="working", final=False),
+                    dict(role="assistant", turnId="web", text="done", final=True)]
+        self.write(self.control / "jobs" / path.name, dict(request, state="done", messages=messages))
+        items = self.adapter.recent(target)["items"]
+        self.assertEqual([i["request_id"] for i in items], [None, self.rid, self.rid])
+        self.assertEqual([i["text"] for i in items], ["same", "same", "done"])
+        self.write(self.control / "jobs" / path.name, dict(request, threadId="other", state="done", messages=messages))
+        with self.assertRaises(Problem):
+            self.adapter.recent(target)
+        self.write(self.control / "status.json", dict(self.host, accountKey="b"*64))
+        with self.assertRaises(Problem):
+            self.adapter.recent(target)
+
     def test_catalog_rejects_wrong_binding_stale_or_switched_host(self):
         expected = [{"id":"work","title":"Work","threads":[{"id":self.tid,"title":"Chosen"}]}]
         self.assertEqual(self.adapter.catalog()[1], expected)

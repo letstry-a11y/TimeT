@@ -131,3 +131,19 @@ async def send(row):
 
 async def read(row):
     return await request("GET", f"/v1/messages/{row.request_id}", Receipt)
+
+
+class HistoryItem(BaseModel):
+    role: Literal["assistant", "user"]
+    text: str = Field(max_length=12000)
+    turn_id: str
+    request_id: UUID | None = None
+
+
+class HistorySnapshot(BaseModel):
+    status: Literal["ready", "pending"]
+    items: list[HistoryItem] = Field(max_length=24)
+
+
+async def recent(project_id, thread_id):
+    return await request("POST", "/v1/history", HistorySnapshot, {"project_id": project_id, "thread_id": thread_id})

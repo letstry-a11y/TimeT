@@ -92,7 +92,7 @@
 .chat-binding-dialog label { display: grid; gap: 6px; margin: 12px 0; font-size: 14px; }
 .chat-binding-dialog select { width: 100%; min-width: 0; min-height: 44px; padding: 0 8px; font-size: 16px; border: 1px solid var(--chat-line); border-radius: 8px; background: var(--wash); }
 .chat-binding-dialog p { margin: 12px 0; line-height: 1.5; font-size: 14px; }
-.chat-binding-actions { margin-top: 18px; }
+.chat-binding-actions { margin-top: 18px; flex-wrap: wrap; }
 .chat-binding-actions button { min-height: 44px; padding-inline: 12px; font-size: 14px; }
 .chat-bind-save { margin-left: auto; background: var(--chat-green); color: var(--on-accent); border-radius: 12px; }
 .chat-binding-actions button:disabled { opacity: .55; }

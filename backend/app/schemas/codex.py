@@ -42,7 +42,13 @@ class BindingState(BaseModel):
     binding: Binding | None
 
 
+class ChatTarget(BaseModel):
+    project_id: TargetID
+    thread_id: TargetID
+
+
 class SendMessage(BaseModel):
+    target: ChatTarget | None = None
     model_config = ConfigDict(extra="forbid")
     binding_id: UUID
     client_message_id: UUID
@@ -67,3 +73,15 @@ class Turn(BaseModel):
 
 class Turns(BaseModel):
     items: list[Turn]
+
+
+class NativeMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str
+    turn_id: str
+    client_message_id: UUID | None = None
+
+
+class NativeHistory(BaseModel):
+    status: Literal["pending", "ready"]
+    items: list[NativeMessage]

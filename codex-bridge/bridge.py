@@ -96,6 +96,8 @@ class Adapter:
         self.inbox = Path(request_dir) if request_dir else self.control / "requests"
         self.projects, self.threads = frozenset(projects), threads
         self.pinned_account = pinned_account
+        self.history_jobs = {}
+        self.history_lock = threading.Lock()
         state = Path(state)
         state.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.database = state / "deliveries.sqlite3"
@@ -213,6 +215,61 @@ class Adapter:
             elif (row["thread_id"], row["project_id"], row["fingerprint"]) != (tid, pid, fingerprint):
                 raise Problem(409, "request_conflict")
         return self.get(rid)
+
+    def recent(self, body):
+        if not isinstance(body, dict) or set(body) != {"project_id", "thread_id"}:
+            raise Problem(400, "invalid_target")
+        pid, tid = body["project_id"], body["thread_id"]
+        if not isinstance(pid, str) or not uuid_string(tid):
+            raise Problem(400, "invalid_target")
+        with closing(self.connect()) as db, db:
+            host = self.allowed(pid, tid, db)
+            key = (host["accountKey"], pid, tid)
+            with self.history_lock:
+                now = time.monotonic()
+                self.history_jobs = {k: v for k, v in self.history_jobs.items() if now < v[1]}
+                active = self.history_jobs.get(key)
+                if not active:
+                    job_id = secrets.token_hex(16)
+                    request = dict(id=job_id, action="history", threadId=tid, projectId=pid,
+                                   accountKey=host["accountKey"], expiresAt=int(time.time()*1000)+60000)
+                    if host.get("alignment"):
+                        request["alignmentBinding"] = host["alignment"]["binding"]
+                    with staged_request(self.inbox, request) as tmp:
+                        tmp.rename(self.inbox / (job_id + ".json"))
+                    self.history_jobs[key] = (job_id, now + 65)
+                    return {"status": "pending", "items": []}
+                job_id, expires = active
+                try:
+                    job = read_object(self.control / "jobs" / (job_id + ".json"), 4 * 1024 * 1024)
+                except FileNotFoundError:
+                    return {"status": "pending", "items": []}
+                if job.get("id") != job_id or job.get("threadId") != tid or job.get("action") != "history":
+                    raise Problem(502, "history_mismatch")
+                if job.get("state") in ("running", "pending"):
+                    return {"status": "pending", "items": []}
+                if job.get("state") != "done" or not isinstance(job.get("messages"), list):
+                    self.history_jobs.pop(key, None)
+                    raise Problem(503, "history_unavailable")
+                self.history_jobs[key] = (job_id, min(expires, now + 12))
+            messages = [m for m in job["messages"][-24:] if isinstance(m, dict)
+                        and isinstance(m.get("turnId"), str) and isinstance(m.get("text"), str)
+                        and m.get("role") in ("user", "assistant") and m.get("final", True)]
+            # Recover the web receipt by native identity, including queue jobs whose
+            # final receipt hasn't reached the collector yet. Identical text is valid.
+            matched = {}
+            for m in messages:
+                turn = m["turnId"]
+                if turn in matched:
+                    continue
+                client = m.get("clientId")
+                job_key = uuid.UUID(client).hex if uuid_string(client) else None
+                row = db.execute("""SELECT request_id FROM delivery WHERE project_id=? AND thread_id=?
+                                  AND (job_id=? OR turn_id=?) LIMIT 1""", (pid, tid, job_key, turn)).fetchone()
+                if row:
+                    matched[turn] = row[0]
+            return {"status": "ready", "items": [dict(role=m["role"], text=m["text"][:12000],
+                    turn_id=m["turnId"], request_id=matched.get(m["turnId"])) for m in messages]}
 
     def recover_reply(self, db, row, turn):
         # A long adapter outage can outlast the host's three-minute reply retention.
@@ -340,13 +397,15 @@ class HTTP(BaseHTTPRequestHandler):
             if self.command == "GET" and self.path == "/v1/catalog":
                 _, projects = self.server.adapter.catalog()
                 response = {"projects": projects}
-            elif self.command == "POST" and self.path == "/v1/messages":
+            elif self.command == "POST" and self.path in ("/v1/messages", "/v1/history"):
                 if self.headers.get_content_type() != "application/json":
                     raise Problem(415, "expected_json")
                 length = int(self.headers.get("Content-Length", 0))
                 if not 0 < length <= 131072:
                     raise Problem(400, "invalid_message")
-                response = self.server.adapter.submit(json.loads(self.rfile.read(length)))
+                body = json.loads(self.rfile.read(length))
+                response = (self.server.adapter.recent(body) if self.path == "/v1/history"
+                            else self.server.adapter.submit(body))
             elif self.command == "GET" and self.path.startswith("/v1/messages/") and uuid_string(self.path[13:]):
                 response = self.server.adapter.get(self.path[13:])
             else:
