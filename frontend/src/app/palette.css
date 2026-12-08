@@ -31,9 +31,39 @@
   --accent-button-hover: #20513f;
   --backdrop: var(--wash);
 }
+:root[data-theme="dark"] {color-scheme: dark;
+    --ink: #edf5fc;
+    --muted: #a8bbca;
+    --green: #75d9e3;
+    --green-strong: #a4edf1;
+    --on-accent: #10202e;
+    --border: #34495d;
+    --wash: #0b1420;
+    --paper: #162535;
+    --mint: #223f50;
+    --amber: #f3c985;
+    --field: #10202e;
+    --highlight: #192f40;
+    --sidebar: #101d2a;
+    --brand: #245a6b;
+    --subtle: #24394a;
+    --selected: #3b586a;
+    --gridline: #4a6276;
+    --warm-paper: #302d29;
+    --warm-line: #554a3a;
+    --caution: #ffb4ae;
+    --blue-paper: #223f5c;
+    --blue-ink: #a8d6ff;
+    --rose-paper: #472e37;
+    --violet-paper: #353047;
+    --violet-ink: #cfb9f3;
+    --soft-ink: #ccdae4;
+    --accent-button: #246573;
+    --accent-button-hover: #2c7481;
+    --backdrop: radial-gradient(ellipse at 85% 0%, #18384b 0, transparent min(62vw, 620px)), var(--wash);
+}
 @media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
+  :root[data-theme="system"], :root:not([data-theme]) {color-scheme: dark;
     --ink: #edf5fc;
     --muted: #a8bbca;
     --green: #75d9e3;

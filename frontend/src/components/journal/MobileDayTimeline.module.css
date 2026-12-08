@@ -11,8 +11,9 @@
   font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
+:global(html[data-theme="dark"]) .card { --entry-ink: 62% 71%; --entry-surface: 33% 23%; }
 @media (prefers-color-scheme: dark) {
-  .card { --entry-ink: 62% 71%; --entry-surface: 33% 23%; }
+  :global(html[data-theme="system"]) .card, :global(html:not([data-theme])) .card { --entry-ink: 62% 71%; --entry-surface: 33% 23%; }
 }
 @supports (font: -apple-system-body) {
   .card { font: -apple-system-body; font-family: -apple-system, "PingFang SC", sans-serif; line-height: 1.5; }

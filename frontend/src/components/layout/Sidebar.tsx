@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BarChart3,
   BookMarked,
@@ -43,6 +43,34 @@ export function Sidebar() {
   const { user, logout } = useAuthStore();
   const [small, setSmall] = useState(false);
   const [open, setOpen] = useState(false);
+  const [theme, setTheme] = useState("system");
+  const themeRef = useRef("system");
+  useEffect(() => {
+    let stored = "system";
+    try { stored = localStorage.getItem("timet:theme") || "system"; } catch {}
+    if (!["system", "light", "dark"].includes(stored)) stored = "system";
+    themeRef.current = stored;
+    setTheme(stored);
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      let choice = themeRef.current;
+      try { choice = localStorage.getItem("timet:theme") || "system"; } catch {}
+      if (!["system", "light", "dark"].includes(choice)) choice = "system";
+      themeRef.current = choice;
+      setTheme(choice);
+      document.documentElement.dataset.theme = choice;
+    };
+    media.addEventListener("change", apply);
+    window.addEventListener("storage", apply);
+    apply();
+    return () => { media.removeEventListener("change", apply); window.removeEventListener("storage", apply); };
+  }, []);
+  const chooseTheme = (choice: string) => {
+    themeRef.current = choice;
+    setTheme(choice);
+    try { localStorage.setItem("timet:theme", choice); } catch {}
+    document.documentElement.dataset.theme = choice;
+  };
   return (
     <>
     <aside className={["journal-sidebar", small ? "narrow" : "", open ? "mobile-open" : ""].join(" ")}>
@@ -86,6 +114,14 @@ export function Sidebar() {
       </nav>
       <div className="sidebar-bottom">
         <div className="account-name">{user?.username}</div>
+        <label className="theme-selector">
+          <span>{zh ? "外观" : "Appearance"}</span>
+          <select value={theme} onChange={event => chooseTheme(event.target.value)} aria-label={zh ? "界面外观" : "Appearance"}>
+            <option value="system">{zh ? "跟随系统" : "System"}</option>
+            <option value="light">{zh ? "明色" : "Light"}</option>
+            <option value="dark">{zh ? "暗色" : "Dark"}</option>
+          </select>
+        </label>
         <LanguageSwitcher collapsed={small} />
         <button
           className="logout"

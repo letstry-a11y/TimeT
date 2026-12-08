@@ -13,6 +13,8 @@ export const viewport: Viewport = { themeColor: [
 export const metadata: Metadata = {
   title: "TimeTracker",
   description: "通过对话记录时间、管理目标，并将读书和工作的心得整理成知识树。",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "TimeTracker", statusBarStyle: "default" },
   icons: { icon: "/timet-icon.png", apple: "/timet-icon.png" },
 };
 
@@ -22,7 +24,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="zh-CN">
+    <html lang="zh-CN" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: `(function(){try{var t=localStorage.getItem("timet:theme");document.documentElement.dataset.theme=t==="light"||t==="dark"?t:"system"}catch(e){}})()` }} /></head>
       <body>
         {children}
         <Toaster position="top-center" toastOptions={{ style: { background: "var(--paper)", color: "var(--ink)", border: "1px solid var(--border)" } }} />

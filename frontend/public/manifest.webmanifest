@@ -1,0 +1,11 @@
+{
+  "name": "TimeTracker",
+  "short_name": "TimeTracker",
+  "description": "记录时间，管理目标和知识",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101d2a",
+  "theme_color": "#101d2a",
+  "icons": [{ "src": "/timet-icon.png", "sizes": "1024x1024", "type": "image/png" }]
+}
